@@ -23,7 +23,9 @@ async function webGPUAvailable(): Promise<boolean> {
 }
 
 export async function createRenderer(container: HTMLElement): Promise<RendererHandle> {
-  const gpuOk = await webGPUAvailable();
+  // ?forcewebgl disables WebGPU — used to test the WebGL2 fallback path.
+  const forced = new URLSearchParams(window.location.search).has('forcewebgl');
+  const gpuOk = forced ? false : await webGPUAvailable();
   const backend: RendererBackend = gpuOk ? 'webgpu' : 'webgl2';
 
   const renderer = new THREE.WebGPURenderer({
