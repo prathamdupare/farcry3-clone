@@ -16,6 +16,9 @@ import { WeaponSystem } from './gameplay/weapons';
 import { spawnDummy, damageEntity } from './entities/dummy';
 import { HUD } from './ui/hud';
 import { bus } from './core/events';
+import { spawnGuard, guardSystem, initGuardHearing, takedownTarget, guardEntities, guardDetection } from './ai/guards';
+import { hasComponent } from 'bitecs';
+import { world, Dead } from './ecs/world';
 
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
@@ -104,6 +107,26 @@ async function boot(): Promise<void> {
       const dz = spawn.z - 12 - (i % 2) * 6;
       dummies.push(spawnDummy(physics, scene, new THREE.Vector3(dx, islandHeight(dx, dz), dz)));
     }
+    // Test guard squad (Phase 4): two patrol loops east of spawn
+    initGuardHearing();
+    const gx = spawn.x + 25;
+    const gz = spawn.z - 40;
+    spawnGuard(physics, scene, {
+      outpostId: 'test-camp',
+      waypoints: [
+        { x: gx, z: gz },
+        { x: gx + 18, z: gz - 6 },
+        { x: gx + 10, z: gz - 24 },
+      ],
+    });
+    spawnGuard(physics, scene, {
+      outpostId: 'test-camp',
+      waypoints: [
+        { x: gx + 6, z: gz - 12 },
+        { x: gx - 10, z: gz - 20 },
+        { x: gx + 2, z: gz + 4 },
+      ],
+    });
   }
 
   window.addEventListener('resize', () => {
@@ -115,11 +138,54 @@ async function boot(): Promise<void> {
   const debug = new DebugOverlay();
   debug.set('backend', backend);
 
+  let footstepTimer = 0;
+  const guardCtx = {
+    player,
+    playerConcealment: 0,
+    time: 0,
+    onPlayerDamaged: (dmg: number) => player.takeDamage(dmg),
+    spawnTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
+      const line = new THREE.Line(geo, mat);
+      scene.add(line);
+      setTimeout(() => {
+        scene.remove(line);
+        geo.dispose();
+        mat.dispose();
+      }, 80);
+    },
+  };
+
   const loop = new GameLoop(
     (dt) => {
       player.step(dt, input);
       if (input.justPressed('weapon1')) weapons.equip('rifle');
       if (input.justPressed('weapon2')) weapons.equip('pistol');
+
+      // Footstep noise (stealth)
+      footstepTimer -= dt;
+      if (player.isGrounded && player.speed2D > 0.5 && footstepTimer <= 0) {
+        footstepTimer = 0.35;
+        const radius =
+          player.stance === 'prone' ? 1.2
+          : player.stance === 'crouch' ? 2.5
+          : player.speed2D > 6 ? 16
+          : 7;
+        bus.emit('NoiseHeard', { x: player.position.x, z: player.position.z, radius, byPlayer: true });
+      }
+
+      // Melee takedown
+      if (input.justPressed('melee')) {
+        const target = takedownTarget(player.position, player.yaw);
+        if (target !== null) {
+          damageEntity(target, 1000);
+          bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
+        }
+      }
+      // Interact prompt for takedown
+      hud.setPrompt(takedownTarget(player.position, player.yaw) !== null ? 'F — Takedown' : null);
+
       const eye = player.position.clone();
       eye.y += 1.6;
       weapons.step(
@@ -131,6 +197,10 @@ async function boot(): Promise<void> {
         eye,
       );
       physics.step();
+      // Guard AI
+      guardCtx.time += dt;
+      guardCtx.playerConcealment = streamer ? streamer.concealmentAt(player.position.x, player.position.z) : 0;
+      guardSystem(physics, dt, guardCtx);
       input.endStep();
     },
     (alpha, frameDt) => {
@@ -143,6 +213,12 @@ async function boot(): Promise<void> {
       debug.set('pos', `${player.position.x.toFixed(1)},${player.position.y.toFixed(1)},${player.position.z.toFixed(1)}`);
       debug.set('stance', player.stance + (player.isGrounded ? ' gnd' : ' air'));
       if (streamer) debug.set('chunks', streamer.loadedCount);
+      let maxDetect = 0;
+      for (const g of guardEntities) {
+        if (!hasComponent(world, Dead, g)) maxDetect = Math.max(maxDetect, guardDetection(g));
+      }
+      debug.set('detect', maxDetect.toFixed(2));
+      debug.set('hp', player.health.toFixed(0));
       renderer.render(scene, camera);
       const info = renderer.info;
       debug.tick(frameDt, backend, { calls: info.render.drawCalls, triangles: info.render.triangles });

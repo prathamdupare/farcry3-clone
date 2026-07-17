@@ -24,6 +24,33 @@ export const Dead = defineComponent({
   at: Types.f32, // sim time of death (for corpse cleanup)
 });
 
+/** AI perception/behavior state. */
+export const AIState = defineComponent({
+  state: Types.ui8, // AIStateEnum
+  detect: Types.f32, // 0..1 detection meter
+  timer: Types.f32, // generic state timer
+  lastKnownX: Types.f32,
+  lastKnownY: Types.f32,
+  lastKnownZ: Types.f32,
+  wpIndex: Types.ui8,
+  alertBroadcast: Types.f32, // countdown until squad shout lands
+});
+
+export const enum AIStateEnum {
+  Patrol = 0,
+  Suspicious = 1,
+  Alert = 2,
+  Search = 3,
+}
+
+/** Kinematic position for AI-driven entities (mirrored to collider + meshes). */
+export const AIPosition = defineComponent({
+  x: Types.f32,
+  y: Types.f32,
+  z: Types.f32,
+  yaw: Types.f32,
+});
+
 /** Non-serializable per-entity references kept outside bitECS stores. */
 export interface EntityRefs {
   meshes: THREE.Object3D[];

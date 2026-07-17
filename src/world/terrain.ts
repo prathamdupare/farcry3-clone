@@ -149,6 +149,19 @@ export class TerrainStreamer {
     for (const key of unload) this.unloadChunk(key);
   }
 
+  /** 0..1 grass concealment at world pos (stealth). 1 = inside a dense patch. */
+  concealmentAt(x: number, z: number): number {
+    let best = 0;
+    for (const chunk of this.chunks.values()) {
+      if (!chunk.foliage) continue;
+      for (const p of chunk.foliage.grassPatches) {
+        const d = Math.hypot(x - p.x, z - p.z);
+        if (d < p.r) best = Math.max(best, 1 - d / p.r);
+      }
+    }
+    return best;
+  }
+
   private loadChunk(cx: number, cz: number): void {
     const geo = buildChunkGeometry(cx, cz);
     const mesh = new THREE.Mesh(geo, this.material);

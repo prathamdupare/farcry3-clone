@@ -13,6 +13,7 @@ export interface GameEvents {
   PlayerSpotted: { byEntity: number };
   AlarmRaised: { outpostId: string };
   EntityKilled: { entity: number; byPlayer: boolean; silent: boolean };
+  NoiseHeard: { x: number; z: number; radius: number; byPlayer: boolean };
   // World
   ChunkLoaded: { cx: number; cz: number };
   ChunkUnloaded: { cx: number; cz: number };

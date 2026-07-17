@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { RAPIER, type Physics } from '../core/physics';
 import { eidFromCollider } from '../ecs/world';
+import { bus } from '../core/events';
 
 export interface WeaponDef {
   id: string;
@@ -227,6 +228,8 @@ export class WeaponSystem {
     this.muzzleFlash.intensity = this.current.silenced ? 2 : 14;
     this.flashTtl = 0.05;
 
+    // Stealth: gunshots are noise events (silenced = tiny radius)
+    bus.emit('NoiseHeard', { x: eyePos.x, z: eyePos.z, radius: this.lastShotNoise, byPlayer: true });
   }
 
   private spawnTracer(from: THREE.Vector3, to: THREE.Vector3): void {
