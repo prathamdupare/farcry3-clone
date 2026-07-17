@@ -1,6 +1,6 @@
 /**
  * ISLANDFALL — entry point.
- * Phase 1: first-person controller (Rapier character controller) on test level.
+ * Phase 2: procedural island terrain, chunk streaming, instanced foliage.
  */
 import * as THREE from 'three/webgpu';
 import { createRenderer } from './core/renderer';
@@ -10,6 +10,8 @@ import { Physics } from './core/physics';
 import { Input } from './core/input';
 import { Player, type PlayerSettings } from './entities/player';
 import { buildPlayground } from './world/playground';
+import { TerrainStreamer } from './world/terrain';
+import { islandHeight } from './world/heightmap';
 
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
@@ -24,20 +26,59 @@ async function boot(): Promise<void> {
   const physics = await Physics.create();
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x87b5c9);
-  scene.fog = new THREE.Fog(0x87b5c9, 80, 400);
+  scene.background = new THREE.Color(0x9ecfe0);
+  scene.fog = new THREE.Fog(0x9ecfe0, 100, 380);
 
   const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 2000);
 
-  const sun = new THREE.DirectionalLight(0xfff2dd, 2.5);
-  sun.position.set(60, 100, 40);
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.8);
+  sun.position.set(180, 260, 120);
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xbfd9e8, 0x3a5f3a, 0.8));
+  scene.add(new THREE.HemisphereLight(0xcfe3ee, 0x3a5f3a, 0.9));
 
-  buildPlayground(physics, scene);
+  const usePlayground = new URLSearchParams(window.location.search).has('playground');
+  let streamer: TerrainStreamer | null = null;
+  let spawn: THREE.Vector3;
+  if (usePlayground) {
+    buildPlayground(physics, scene);
+    spawn = new THREE.Vector3(0, 1.5, 6);
+  } else {
+    streamer = new TerrainStreamer(physics, scene);
+    // Spawn on the south beach: walk out from center until sand height ~1.5m
+    let sx = 0;
+    let sz = 0;
+    for (let r = 500; r < 900; r += 8) {
+      const h = islandHeight(40, r);
+      if (h > 1 && h < 3) {
+        sx = 40;
+        sz = r;
+        break;
+      }
+    }
+    spawn = new THREE.Vector3(sx, islandHeight(sx, sz) + 1.2, sz);
+    // Force-load the spawn area so the player never falls through
+    streamer.update(spawn);
+    streamer.update(spawn);
+    streamer.update(spawn);
+
+    // Ocean
+    const ocean = new THREE.Mesh(
+      new THREE.CircleGeometry(1800, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a6f8a,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.3,
+        metalness: 0.1,
+      }),
+    );
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = 0.05;
+    scene.add(ocean);
+  }
 
   const input = new Input(renderer.domElement);
-  const player = new Player(physics, new THREE.Vector3(0, 1.5, 6));
+  const player = new Player(physics, spawn);
   const settings: PlayerSettings = { fov: 75, headBob: true, sensitivity: 1.0 };
   input.sensitivity = settings.sensitivity;
 
@@ -57,9 +98,11 @@ async function boot(): Promise<void> {
       input.endStep();
     },
     (alpha, frameDt) => {
+      streamer?.update(player.position);
       player.updateCamera(camera, alpha, settings);
       debug.set('pos', `${player.position.x.toFixed(1)},${player.position.y.toFixed(1)},${player.position.z.toFixed(1)}`);
       debug.set('stance', player.stance + (player.isGrounded ? ' gnd' : ' air'));
+      if (streamer) debug.set('chunks', streamer.loadedCount);
       renderer.render(scene, camera);
       const info = renderer.info;
       debug.tick(frameDt, backend, { calls: info.render.drawCalls, triangles: info.render.triangles });
@@ -69,7 +112,7 @@ async function boot(): Promise<void> {
   bootScreen.classList.add('hidden');
   loop.start();
 
-  (window as unknown as { __game: unknown }).__game = { renderer, scene, camera, backend, player, input };
+  (window as unknown as { __game: unknown }).__game = { renderer, scene, camera, backend, player, input, streamer };
 }
 
 boot().catch((err) => {
