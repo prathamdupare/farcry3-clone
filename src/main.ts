@@ -29,6 +29,8 @@ import { LootSystem } from './gameplay/loot';
 import { PlantSystem } from './gameplay/plants';
 import { spawnAnimal, wildlifeSystem, animalDrops, initWildlifeHearing } from './entities/wildlife';
 import { Buggy } from './entities/vehicle';
+import { SkillSystem, SKILLS, XP_VALUES } from './gameplay/skills';
+import { SkillScreen } from './ui/skillscreen';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -200,13 +202,47 @@ async function boot(): Promise<void> {
   if (!usePlayground) {
     buggy = new Buggy(physics, scene, new THREE.Vector3(spawn.x + 6, islandHeight(spawn.x + 6, spawn.z - 6) + 0.5, spawn.z - 6));
   }
-  bus.on('EntityKilled', ({ entity }) => {
+  // --- Skills / XP (Phase 9) ---
+  const skills = new SkillSystem();
+  if (saveData) skills.load(saveData.player.xp, saveData.player.skills);
+  const skillScreen = new SkillScreen();
+  skillScreen.onUnlock = (s) => {
+    if (s.id === 'thick_skin') {
+      player.maxHealth += 25;
+      player.health += 25;
+    }
+    if (s.id === 'steady_hands') weapons.recoilMult = 0.7;
+    if (s.id === 'fast_hands') weapons.reloadMult *= 0.8;
+    if (s.id === 'dead_eye') weapons.spreadMult = 0.6;
+    void writeSave(buildSave());
+  };
+  bus.on('EntityKilled', ({ entity, byPlayer, silent }) => {
     const refs = entityRefs(entity);
     if (refs?.kind === 'wildlife') {
-      loot.spawn(new THREE.Vector3(AIPosition.x[entity], AIPosition.y[entity], AIPosition.z[entity]), animalDrops(entity));
+      const drops = animalDrops(entity);
+      if (skills.has('scavenger')) {
+        for (const k of Object.keys(drops)) if (k.endsWith('_hide')) drops[k] += 1;
+      }
+      loot.spawn(new THREE.Vector3(AIPosition.x[entity], AIPosition.y[entity], AIPosition.z[entity]), drops);
+      if (byPlayer) skills.addXp(XP_VALUES.animalKill, 'hunt');
+    } else if (refs?.kind === 'guard' && byPlayer) {
+      skills.addXp(silent ? XP_VALUES.silentTakedown : XP_VALUES.guardKill, silent ? 'takedown' : 'kill');
     }
   });
+  bus.on('OutpostLiberated', () => skills.addXp(XP_VALUES.outpostLiberated, 'outpost'));
+  bus.on('TowerUnlocked', () => skills.addXp(XP_VALUES.towerUnlocked, 'tower'));
+  // Apply owned skills on load
+  for (const s of SKILLS) {
+    if (skills.has(s.id)) {
+      if (s.id === 'thick_skin') player.maxHealth += 25;
+      if (s.id === 'steady_hands') weapons.recoilMult = 0.7;
+      if (s.id === 'fast_hands') weapons.reloadMult *= 0.8;
+      if (s.id === 'dead_eye') weapons.spreadMult = 0.6;
+    }
+  }
+  if (skills.has('thick_skin')) player.health = Math.min(player.maxHealth, player.health + 25);
   craftScreen.onCraft = (r) => {
+    skills.addXp(XP_VALUES.craft, 'craft');
     // Apply mechanical effects of upgrades immediately
     if (r.id === 'ammo_pouch') {
       weapons.reserve.rifle += 60;
@@ -228,8 +264,8 @@ async function boot(): Promise<void> {
       y: player.position.y,
       z: player.position.z,
       health: player.health,
-      xp: 0,
-      skills: [],
+      xp: skills.xp,
+      skills: [...skills.owned],
     },
     weapons: { mag: { ...weapons.magAmmo }, reserve: { ...weapons.reserve } },
     liberatedOutposts: outposts.outposts.filter((o) => o.liberated).map((o) => o.def.id),
@@ -261,6 +297,7 @@ async function boot(): Promise<void> {
   const guardCtx = {
     player,
     playerConcealment: 0,
+    detectionMult: 1,
     time: 0,
     onPlayerDamaged: (dmg: number) => player.takeDamage(dmg),
     spawnTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => {
@@ -290,21 +327,22 @@ async function boot(): Promise<void> {
       if (input.justPressed('weapon1')) weapons.equip('rifle');
       if (input.justPressed('weapon2')) weapons.equip('pistol');
 
-      // Footstep noise (stealth)
+      // Footstep noise (stealth; Quiet Feet halves radius)
       footstepTimer -= dt;
       if (player.isGrounded && player.speed2D > 0.5 && footstepTimer <= 0) {
         footstepTimer = 0.35;
         const radius =
-          player.stance === 'prone' ? 1.2
+          (player.stance === 'prone' ? 1.2
           : player.stance === 'crouch' ? 2.5
           : player.speed2D > 6 ? 16
-          : 7;
+          : 7) * (skills.has('quiet_feet') ? 0.5 : 1);
         bus.emit('NoiseHeard', { x: player.position.x, z: player.position.z, radius, byPlayer: true });
       }
 
-      // Melee takedown
+      // Melee takedown (Long Reach extends range)
+      const reach = skills.has('long_reach') ? 2.7 : 1.8;
       if (input.justPressed('melee')) {
-        const target = takedownTarget(player.position, player.yaw);
+        const target = takedownTarget(player.position, player.yaw, reach);
         if (target !== null) {
           damageEntity(target, 1000);
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
@@ -312,7 +350,7 @@ async function boot(): Promise<void> {
       }
       // Interact: vehicle / outpost alarm / tower console / loot / plants / takedown
       const op = outposts.step(dt, player.position);
-      const takedown = takedownTarget(player.position, player.yaw);
+      const takedown = takedownTarget(player.position, player.yaw, reach);
       const towerTarget = towers.interactTarget(player.position);
       const plantTarget = plants.pickable(player.position);
       const lootNear = loot.nearestBag(player.position);
@@ -343,10 +381,16 @@ async function boot(): Promise<void> {
         }
       }
 
-      // Heal
+      // Heal (Field Medic +50%)
       if (input.justPressed('heal') && player.health < player.maxHealth && inventory.count('syringe') > 0) {
         inventory.remove('syringe', 1);
-        player.health = Math.min(player.maxHealth, player.health + 45);
+        player.health = Math.min(player.maxHealth, player.health + (skills.has('field_medic') ? 67 : 45));
+      }
+
+      // Skill screen toggle
+      if (input.justPressed('skills')) {
+        skillScreen.toggle(skills);
+        if (skillScreen.isOpen) document.exitPointerLock();
       }
 
       // Craft screen toggle
@@ -431,6 +475,7 @@ async function boot(): Promise<void> {
       // Guard AI
       guardCtx.time += dt;
       guardCtx.playerConcealment = streamer ? streamer.concealmentAt(player.position.x, player.position.z) : 0;
+      guardCtx.detectionMult = skills.has('ghost') ? 0.7 : 1;
       guardSystem(physics, dt, guardCtx);
       input.endStep();
     },

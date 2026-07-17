@@ -62,6 +62,8 @@ export class WeaponSystem {
   adsAmount = 0; // 0..1 smoothed
   aiming = false;
   reloadMult = 1; // Quick Holster upgrade sets 0.75
+  recoilMult = 1; // Steady Hands skill sets 0.7
+  spreadMult = 1; // Dead Eye skill sets 0.6
   private cooldown = 0;
   private tracers: Tracer[] = [];
   private viewModels: Record<string, THREE.Object3D> = {};
@@ -196,15 +198,15 @@ export class WeaponSystem {
     this.lastShotNoise = this.current.silenced ? 8 : 90; // meters
 
     // Spread
-    const spread = THREE.MathUtils.lerp(this.current.spreadHip, this.current.spreadAds, this.adsAmount);
+    const spread = THREE.MathUtils.lerp(this.current.spreadHip, this.current.spreadAds, this.adsAmount) * this.spreadMult;
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     dir.x += (Math.random() - 0.5) * 2 * spread;
     dir.y += (Math.random() - 0.5) * 2 * spread;
     dir.normalize();
 
     // Recoil (kicks up + slight random yaw)
-    const rp = this.current.recoilPitch * (1 - this.adsAmount * 0.4);
-    const ry = this.current.recoilYaw * (Math.random() - 0.5) * 2;
+    const rp = this.current.recoilPitch * (1 - this.adsAmount * 0.4) * this.recoilMult;
+    const ry = this.current.recoilYaw * (Math.random() - 0.5) * 2 * this.recoilMult;
     applyRecoil(rp, ry);
 
     // Raycast against physics world

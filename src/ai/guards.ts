@@ -94,6 +94,7 @@ export function spawnGuard(physics: Physics, scene: THREE.Scene, def: GuardDef):
 export interface GuardContext {
   player: Player;
   playerConcealment: number; // 0..1 (1 = fully concealed by grass)
+  detectionMult: number; // Ghost skill sets 0.7
   onPlayerDamaged: (dmg: number, from: THREE.Vector3) => void;
   spawnTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => void;
   time: number;
@@ -186,7 +187,7 @@ export function guardSystem(physics: Physics, dt: number, ctx: GuardContext): vo
     // --- perception ---
     const vis = canSeePlayer(physics, eid, ctx);
     if (vis > 0) {
-      const rate = vis * (state === AIStateEnum.Alert ? 10 : 1.6);
+      const rate = vis * (state === AIStateEnum.Alert ? 10 : 1.6) * ctx.detectionMult;
       AIState.detect[eid] = Math.min(1, AIState.detect[eid] + rate * dt);
       if (AIState.detect[eid] >= 1 && state !== AIStateEnum.Alert) {
         setState(eid, AIStateEnum.Alert);
@@ -391,14 +392,14 @@ export function initGuardHearing(): void {
 }
 
 /** Melee takedown check: guard within reach, unaware, player behind. */
-export function takedownTarget(playerPos: THREE.Vector3, _playerYaw: number): number | null {
+export function takedownTarget(playerPos: THREE.Vector3, _playerYaw: number, reach = 1.8): number | null {
   for (const eid of guardEntities) {
     if (hasComponent(world, Dead, eid)) continue;
     if (AIState.state[eid] === AIStateEnum.Alert) continue;
     const dx = AIPosition.x[eid] - playerPos.x;
     const dz = AIPosition.z[eid] - playerPos.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 1.8) continue;
+    if (dist > reach) continue;
     // Player must be behind guard: yaw of (guard→player) = atan2(dx, dz) + PI
     // (dx,dz here point player→guard, so negate via swapped args)
     const guardToPlayer = Math.atan2(dx, dz) + Math.PI;
