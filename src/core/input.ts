@@ -9,7 +9,7 @@ export type Action =
   | 'sprint' | 'crouch' | 'prone' | 'jump'
   | 'fire' | 'aim' | 'reload' | 'melee' | 'interact'
   | 'weapon1' | 'weapon2' | 'weapon3' | 'weaponWheel'
-  | 'throwRock' | 'heal';
+  | 'throwRock' | 'heal' | 'map';
 
 const DEFAULT_BINDINGS: Record<Action, string> = {
   forward: 'KeyW',
@@ -31,6 +31,7 @@ const DEFAULT_BINDINGS: Record<Action, string> = {
   weaponWheel: 'KeyQ',
   throwRock: 'KeyG',
   heal: 'KeyH',
+  map: 'KeyM',
 };
 
 export class Input {

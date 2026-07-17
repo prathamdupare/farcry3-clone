@@ -9,6 +9,8 @@ export class HUD {
   private ammoEl: HTMLDivElement;
   private healthEl: HTMLDivElement;
   private promptEl: HTMLDivElement;
+  private compassStrip: HTMLDivElement;
+  private compassMarkers: HTMLDivElement;
   private hitTtl = 0;
 
   constructor() {
@@ -37,18 +39,60 @@ export class HUD {
         #hud .prompt { position: absolute; left: 50%; top: 58%; transform: translateX(-50%);
           color: #fff; background: rgba(0,0,0,0.55); padding: 6px 14px; border-radius: 4px;
           font-size: 14px; display: none; }
+        #hud .compass { position: absolute; left: 50%; top: 14px; width: 420px; height: 26px;
+          transform: translateX(-50%); overflow: hidden; border-radius: 4px;
+          background: rgba(0,0,0,0.35); }
+        #hud .compass .strip { position: absolute; top: 0; height: 100%; white-space: nowrap;
+          color: #cfe8d8; font-size: 13px; font-weight: 600; line-height: 26px;
+          letter-spacing: 0; will-change: transform; }
+        #hud .compass .strip span { display: inline-block; width: 105px; text-align: center; }
+        #hud .compass .markers { position: absolute; top: 0; width: 100%; height: 100%; }
+        #hud .compass .markers i { position: absolute; top: 3px; width: 8px; height: 8px;
+          border-radius: 50%; margin-left: -4px; display: block; }
+        #hud .compass::after { content: ''; position: absolute; left: 50%; top: 0; width: 2px;
+          height: 100%; background: #ffd94a; margin-left: -1px; }
       </style>
       <div class="crosshair"></div>
       <div class="hitmarker"></div>
       <div class="ammo"><span class="wname"></span><span class="count"></span></div>
       <div class="health"><div class="bar"></div></div>
-      <div class="prompt"></div>`;
+      <div class="prompt"></div>
+      <div class="compass"><div class="strip"></div><div class="markers"></div></div>`;
     document.body.appendChild(this.root);
     this.crosshair = this.root.querySelector('.crosshair')!;
     this.hitmarker = this.root.querySelector('.hitmarker')!;
     this.ammoEl = this.root.querySelector('.ammo .count')!;
     this.healthEl = this.root.querySelector('.health .bar')!;
     this.promptEl = this.root.querySelector('.prompt')!;
+    this.compassStrip = this.root.querySelector('.compass .strip')!;
+    this.compassMarkers = this.root.querySelector('.compass .markers')!;
+    // Cardinal strip: 8 repetitions for wraparound (each 105px = 45°)
+    const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    this.compassStrip.innerHTML = Array(6)
+      .fill(cardinals)
+      .flat()
+      .map((c: string) => `<span>${c}</span>`)
+      .join('');
+  }
+
+  /** yaw: player yaw. markers: [{bearing (rad, world), color}] */
+  setCompass(yaw: number, markers: { bearing: number; color: string }[]): void {
+    const pxPerRad = (105 * 8) / (Math.PI * 2); // 840px per 360°
+    // World north = -Z. Camera yaw 0 faces -Z. Heading = yaw.
+    const offset = -(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * pxPerRad;
+    this.compassStrip.style.transform = `translateX(${offset - 840 * 2 + 210}px)`;
+    this.compassMarkers.innerHTML = '';
+    for (const m of markers) {
+      let rel = m.bearing - yaw;
+      while (rel > Math.PI) rel -= 2 * Math.PI;
+      while (rel < -Math.PI) rel += 2 * Math.PI;
+      if (Math.abs(rel) > Math.PI / 3) continue; // outside visible strip
+      const x = 210 + rel * pxPerRad;
+      const el = document.createElement('i');
+      el.style.left = `${x}px`;
+      el.style.background = m.color;
+      this.compassMarkers.appendChild(el);
+    }
   }
 
   setAmmo(label: string, weaponName: string, reloading: boolean): void {

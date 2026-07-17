@@ -20,6 +20,8 @@ import { guardSystem, initGuardHearing, takedownTarget, guardEntities, guardDete
 import { hasComponent } from 'bitecs';
 import { world, Dead } from './ecs/world';
 import { OutpostSystem } from './gameplay/outposts';
+import { TowerSystem } from './gameplay/towers';
+import { MapScreen, type FastTravelPoint } from './ui/mapscreen';
 import { writeSave, readSave, type SaveData } from './save/save';
 
 async function boot(): Promise<void> {
@@ -140,6 +142,20 @@ async function boot(): Promise<void> {
     );
   }
 
+  // --- Towers / signal relays (Phase 6) ---
+  const towers = new TowerSystem(physics, scene);
+  if (!usePlayground) {
+    towers.spawnTower(
+      { id: 'relay-south', name: 'South Shore Relay', x: spawn.x - 60, z: spawn.z - 160, revealRadius: 350 },
+      saveData?.unlockedTowers.includes('relay-south') ?? false,
+    );
+  }
+  const mapScreen = new MapScreen();
+  const discovered = new Set<string>();
+  mapScreen.onTravel = (p) => {
+    player.body.setTranslation({ x: p.x, y: islandHeight(p.x, p.z) + 1.2, z: p.z }, true);
+  };
+
   const buildSave = (): SaveData => ({
     version: 1,
     savedAt: Date.now(),
@@ -153,13 +169,14 @@ async function boot(): Promise<void> {
     },
     weapons: { mag: { ...weapons.magAmmo }, reserve: { ...weapons.reserve } },
     liberatedOutposts: outposts.outposts.filter((o) => o.liberated).map((o) => o.def.id),
-    unlockedTowers: [],
+    unlockedTowers: towers.towers.filter((t) => t.unlocked).map((t) => t.def.id),
     disabledAlarms: outposts.outposts.filter((o) => o.alarmDisabled).map((o) => o.def.id),
     inventory: {},
     craftedUpgrades: [],
   });
   bus.on('OutpostLiberated', () => void writeSave(buildSave()));
   bus.on('AlarmRaised', () => void writeSave(buildSave()));
+  bus.on('TowerUnlocked', () => void writeSave(buildSave()));
   setInterval(() => void writeSave(buildSave()).catch(() => {}), 30000); // periodic autosave
   if (saveData) {
     player.health = saveData.player.health;
@@ -221,13 +238,64 @@ async function boot(): Promise<void> {
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
         }
       }
-      // Interact: outpost alarm / takedown prompts
+      // Interact: outpost alarm / tower console / takedown prompts
       const op = outposts.step(dt, player.position);
       const takedown = takedownTarget(player.position, player.yaw);
-      if (input.justPressed('interact') && op.outpost) {
-        outposts.disableAlarm(op.outpost);
+      const towerTarget = towers.interactTarget(player.position);
+      if (input.justPressed('interact')) {
+        if (towerTarget) towers.activate(towerTarget);
+        else if (op.outpost) outposts.disableAlarm(op.outpost);
       }
-      hud.setPrompt(op.prompt ?? (takedown !== null ? 'F — Takedown' : null));
+      // Map screen toggle
+      if (input.justPressed('map')) {
+        const points: FastTravelPoint[] = [];
+        for (const t of towers.towers) {
+          points.push({
+            id: t.def.id, name: t.def.name, kind: 'tower',
+            x: t.def.x, z: t.def.z,
+            canTravel: t.unlocked, discovered: discovered.has(t.def.id),
+          });
+        }
+        for (const o of outposts.outposts) {
+          points.push({
+            id: o.def.id, name: o.def.name, kind: 'outpost',
+            x: o.def.cx, z: o.def.cz,
+            canTravel: o.liberated, discovered: discovered.has(o.def.id),
+          });
+        }
+        points.push({
+          id: 'spawn', name: 'Landing Beach', kind: 'spawn',
+          x: spawn.x, z: spawn.z, canTravel: true, discovered: true,
+        });
+        mapScreen.toggle(points);
+        if (mapScreen.isOpen) document.exitPointerLock();
+      }
+      hud.setPrompt(
+        towerTarget
+          ? 'E — Activate relay'
+          : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
+      );
+
+      // POI discovery: unlocked towers reveal in radius; proximity also discovers
+      for (const t of towers.towers) {
+        if (t.unlocked) {
+          for (const o of outposts.outposts) {
+            const d = Math.hypot(o.def.cx - t.def.x, o.def.cz - t.def.z);
+            if (d < t.def.revealRadius) discovered.add(o.def.id);
+          }
+          for (const t2 of towers.towers) {
+            const d = Math.hypot(t2.def.x - t.def.x, t2.def.z - t.def.z);
+            if (d < t.def.revealRadius) discovered.add(t2.def.id);
+          }
+        }
+        if (player.position.distanceTo(t.topPos) < 80) discovered.add(t.def.id);
+      }
+      for (const o of outposts.outposts) {
+        if (Math.hypot(player.position.x - o.def.cx, player.position.z - o.def.cz) < 80) {
+          discovered.add(o.def.id);
+        }
+      }
+
 
       const eye = player.position.clone();
       eye.y += 1.6;
@@ -252,6 +320,23 @@ async function boot(): Promise<void> {
       weapons.updateViewmodel(frameDt, player.speed2D, performance.now() / 1000);
       hud.setAmmo(weapons.ammoLabel, weapons.current.name, weapons.reloading > 0);
       hud.setHealth(player.health / player.maxHealth);
+      // Compass markers for discovered POIs
+      const markers: { bearing: number; color: string }[] = [];
+      for (const t of towers.towers) {
+        if (!discovered.has(t.def.id)) continue;
+        markers.push({
+          bearing: Math.atan2(t.def.x - player.position.x, -(t.def.z - player.position.z)) + Math.PI,
+          color: t.unlocked ? '#40ff80' : '#ffb040',
+        });
+      }
+      for (const o of outposts.outposts) {
+        if (!discovered.has(o.def.id)) continue;
+        markers.push({
+          bearing: Math.atan2(o.def.cx - player.position.x, -(o.def.cz - player.position.z)) + Math.PI,
+          color: o.liberated ? '#40ff80' : '#ff5040',
+        });
+      }
+      hud.setCompass(player.yaw, markers);
       hud.tick(frameDt);
       debug.set('pos', `${player.position.x.toFixed(1)},${player.position.y.toFixed(1)},${player.position.z.toFixed(1)}`);
       debug.set('stance', player.stance + (player.isGrounded ? ' gnd' : ' air'));
