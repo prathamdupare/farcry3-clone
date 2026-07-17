@@ -21,6 +21,7 @@
   "devDependencies": {
     "@types/howler": "^2.2.12",
     "@types/three": "^0.178.0",
+    "fake-indexeddb": "^6.2.5",
     "playwright": "^1.61.1",
     "tsx": "^4.23.1",
     "typescript": "^5.8.3",

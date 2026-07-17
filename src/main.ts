@@ -16,9 +16,11 @@ import { WeaponSystem } from './gameplay/weapons';
 import { spawnDummy, damageEntity } from './entities/dummy';
 import { HUD } from './ui/hud';
 import { bus } from './core/events';
-import { spawnGuard, guardSystem, initGuardHearing, takedownTarget, guardEntities, guardDetection } from './ai/guards';
+import { guardSystem, initGuardHearing, takedownTarget, guardEntities, guardDetection } from './ai/guards';
 import { hasComponent } from 'bitecs';
 import { world, Dead } from './ecs/world';
+import { OutpostSystem } from './gameplay/outposts';
+import { writeSave, readSave, type SaveData } from './save/save';
 
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
@@ -99,6 +101,11 @@ async function boot(): Promise<void> {
     if (killed) bus.emit('EntityKilled', { entity: eid, byPlayer: true, silent: false });
     return killed;
   };
+  // --- Outposts + save/load (Phase 5) ---
+  const outposts = new OutpostSystem(physics, scene);
+  let saveData = await readSave().catch(() => null);
+  if (new URLSearchParams(window.location.search).has('newgame')) saveData = null;
+
   // Test dummies near spawn
   const dummies: number[] = [];
   if (!usePlayground) {
@@ -107,26 +114,57 @@ async function boot(): Promise<void> {
       const dz = spawn.z - 12 - (i % 2) * 6;
       dummies.push(spawnDummy(physics, scene, new THREE.Vector3(dx, islandHeight(dx, dz), dz)));
     }
-    // Test guard squad (Phase 4): two patrol loops east of spawn
     initGuardHearing();
-    const gx = spawn.x + 25;
-    const gz = spawn.z - 40;
-    spawnGuard(physics, scene, {
-      outpostId: 'test-camp',
-      waypoints: [
-        { x: gx, z: gz },
-        { x: gx + 18, z: gz - 6 },
-        { x: gx + 10, z: gz - 24 },
-      ],
-    });
-    spawnGuard(physics, scene, {
-      outpostId: 'test-camp',
-      waypoints: [
-        { x: gx + 6, z: gz - 12 },
-        { x: gx - 10, z: gz - 20 },
-        { x: gx + 2, z: gz + 4 },
-      ],
-    });
+    // First outpost: "Driftwood Camp" inland from spawn beach
+    const ox = spawn.x + 30;
+    const oz = spawn.z - 70;
+    outposts.spawnOutpost(
+      {
+        id: 'driftwood-camp',
+        name: 'Driftwood Camp',
+        cx: ox,
+        cz: oz,
+        radius: 16,
+        alarmOffset: { x: 2, z: -3 },
+        guards: [
+          [{ x: -8, z: -8 }, { x: 8, z: -8 }],
+          [{ x: 8, z: 6 }, { x: -6, z: 8 }, { x: 2, z: 12 }],
+          [{ x: 0, z: 0 }, { x: -10, z: 2 }, { x: 6, z: -10 }],
+          [{ x: 12, z: 0 }, { x: 12, z: -12 }],
+        ],
+      },
+      {
+        liberated: saveData?.liberatedOutposts.includes('driftwood-camp') ?? false,
+        alarmDisabled: saveData?.disabledAlarms.includes('driftwood-camp') ?? false,
+      },
+    );
+  }
+
+  const buildSave = (): SaveData => ({
+    version: 1,
+    savedAt: Date.now(),
+    player: {
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+      health: player.health,
+      xp: 0,
+      skills: [],
+    },
+    weapons: { mag: { ...weapons.magAmmo }, reserve: { ...weapons.reserve } },
+    liberatedOutposts: outposts.outposts.filter((o) => o.liberated).map((o) => o.def.id),
+    unlockedTowers: [],
+    disabledAlarms: outposts.outposts.filter((o) => o.alarmDisabled).map((o) => o.def.id),
+    inventory: {},
+    craftedUpgrades: [],
+  });
+  bus.on('OutpostLiberated', () => void writeSave(buildSave()));
+  bus.on('AlarmRaised', () => void writeSave(buildSave()));
+  setInterval(() => void writeSave(buildSave()).catch(() => {}), 30000); // periodic autosave
+  if (saveData) {
+    player.health = saveData.player.health;
+    weapons.magAmmo = { ...saveData.weapons.mag };
+    weapons.reserve = { ...saveData.weapons.reserve };
   }
 
   window.addEventListener('resize', () => {
@@ -183,8 +221,13 @@ async function boot(): Promise<void> {
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
         }
       }
-      // Interact prompt for takedown
-      hud.setPrompt(takedownTarget(player.position, player.yaw) !== null ? 'F — Takedown' : null);
+      // Interact: outpost alarm / takedown prompts
+      const op = outposts.step(dt, player.position);
+      const takedown = takedownTarget(player.position, player.yaw);
+      if (input.justPressed('interact') && op.outpost) {
+        outposts.disableAlarm(op.outpost);
+      }
+      hud.setPrompt(op.prompt ?? (takedown !== null ? 'F — Takedown' : null));
 
       const eye = player.position.clone();
       eye.y += 1.6;
