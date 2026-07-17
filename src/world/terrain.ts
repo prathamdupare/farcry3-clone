@@ -11,7 +11,9 @@ import { islandHeight, terrainNormal } from './heightmap';
 import { FoliageChunk } from './foliage';
 
 export const CHUNK_SIZE = 64;
-const CHUNK_RES = 32; // quads per side → 33x33 verts, 2m spacing
+const CHUNK_RES = 32; // quads per side near player → 33x33 verts, 2m spacing
+const CHUNK_RES_LOD = 8; // far chunks: 8x8 quads (LOD ring; small T-junction cracks accepted, hidden by fog)
+const LOD_DIST = 2.5; // chunks beyond this (euclidean) use low res
 const VIEW_RADIUS = 5; // chunks
 const PHYS_RADIUS = 2;
 const LOAD_BUDGET = 2; // chunks generated per frame
@@ -30,8 +32,8 @@ interface Chunk {
   foliage: FoliageChunk | null;
 }
 
-function buildChunkGeometry(cx: number, cz: number): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, CHUNK_RES, CHUNK_RES);
+function buildChunkGeometry(cx: number, cz: number, res: number): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, res, res);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -164,7 +166,9 @@ export class TerrainStreamer {
   }
 
   private loadChunk(cx: number, cz: number): void {
-    const geo = buildChunkGeometry(cx, cz);
+    const distNow = Math.hypot(cx - this.lastCX, cz - this.lastCZ);
+    const res = distNow > LOD_DIST ? CHUNK_RES_LOD : CHUNK_RES;
+    const geo = buildChunkGeometry(cx, cz, res);
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
