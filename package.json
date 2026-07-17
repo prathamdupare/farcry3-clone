@@ -1,0 +1,27 @@
+{
+  "name": "islandfall",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.14.0",
+    "bitecs": "^0.3.40",
+    "howler": "^2.2.4",
+    "idb": "^8.0.0",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.178.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@types/howler": "^2.2.12",
+    "@types/three": "^0.178.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

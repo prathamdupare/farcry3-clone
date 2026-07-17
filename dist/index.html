@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ISLANDFALL</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #06121a;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+      }
+      #app { width: 100%; height: 100%; }
+      canvas { display: block; }
+      #boot-screen {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(ellipse at center, #0d2b3a 0%, #06121a 100%);
+        color: #cfe8d8;
+        z-index: 100;
+        transition: opacity 0.6s ease;
+      }
+      #boot-screen.hidden { opacity: 0; pointer-events: none; }
+      #boot-screen h1 {
+        font-size: 3rem;
+        letter-spacing: 0.5em;
+        margin: 0 0 0.5rem 0;
+        text-shadow: 0 0 24px rgba(80, 200, 150, 0.5);
+      }
+      #boot-screen p { opacity: 0.7; letter-spacing: 0.2em; }
+      #debug-overlay {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        background: rgba(0, 0, 0, 0.65);
+        color: #7fff9e;
+        font: 12px/1.5 monospace;
+        padding: 8px 10px;
+        border-radius: 4px;
+        pointer-events: none;
+        white-space: pre;
+        z-index: 50;
+        display: none;
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/index-DgWFki6v.js"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="boot-screen">
+      <h1>ISLANDFALL</h1>
+      <p id="boot-status">INITIALIZING RENDERER...</p>
+    </div>
+    <div id="debug-overlay"></div>
+  </body>
+</html>
