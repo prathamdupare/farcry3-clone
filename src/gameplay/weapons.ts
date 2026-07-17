@@ -135,6 +135,8 @@ export class WeaponSystem {
 
   /** Damage callback wired by main (applies to ECS Health). */
   onDamage: ((eid: number, dmg: number, headshot: boolean) => boolean) | null = null;
+  /** Fired on every shot (audio hook). */
+  onFire: ((silenced: boolean) => void) | null = null;
 
   step(
     dt: number,
@@ -233,6 +235,7 @@ export class WeaponSystem {
 
     // Stealth: gunshots are noise events (silenced = tiny radius)
     bus.emit('NoiseHeard', { x: eyePos.x, z: eyePos.z, radius: this.lastShotNoise, byPlayer: true });
+    if (this.onFire) this.onFire(this.current.silenced);
   }
 
   private spawnTracer(from: THREE.Vector3, to: THREE.Vector3): void {

@@ -11,6 +11,7 @@ export class HUD {
   private promptEl: HTMLDivElement;
   private compassStrip: HTMLDivElement;
   private compassMarkers: HTMLDivElement;
+  private objectiveEl: HTMLDivElement;
   private hitTtl = 0;
 
   constructor() {
@@ -51,19 +52,28 @@ export class HUD {
           border-radius: 50%; margin-left: -4px; display: block; }
         #hud .compass::after { content: ''; position: absolute; left: 50%; top: 0; width: 2px;
           height: 100%; background: #ffd94a; margin-left: -1px; }
+        #hud .objective { position: absolute; right: 28px; top: 60px; max-width: 260px;
+          color: #ffe9a8; text-align: right; text-shadow: 0 1px 3px #000; }
+        #hud .objective b { display: block; font-size: 14px; letter-spacing: 0.08em; }
+        #hud .objective small { font-size: 11px; opacity: 0.75; }
+        #hud .xp { position: absolute; right: 28px; top: 26px; color: #ffd94a; font-size: 13px;
+          font-weight: 700; text-shadow: 0 1px 3px #000; }
       </style>
       <div class="crosshair"></div>
       <div class="hitmarker"></div>
       <div class="ammo"><span class="wname"></span><span class="count"></span></div>
       <div class="health"><div class="bar"></div></div>
       <div class="prompt"></div>
-      <div class="compass"><div class="strip"></div><div class="markers"></div></div>`;
+      <div class="compass"><div class="strip"></div><div class="markers"></div></div>
+      <div class="xp"></div>
+      <div class="objective"></div>`;
     document.body.appendChild(this.root);
     this.crosshair = this.root.querySelector('.crosshair')!;
     this.hitmarker = this.root.querySelector('.hitmarker')!;
     this.ammoEl = this.root.querySelector('.ammo .count')!;
     this.healthEl = this.root.querySelector('.health .bar')!;
     this.promptEl = this.root.querySelector('.prompt')!;
+    this.objectiveEl = this.root.querySelector('.objective')!;
     this.compassStrip = this.root.querySelector('.compass .strip')!;
     this.compassMarkers = this.root.querySelector('.compass .markers')!;
     // Cardinal strip: 8 repetitions for wraparound (each 105px = 45°)
@@ -115,6 +125,14 @@ export class HUD {
 
   hitmark(): void {
     this.hitTtl = 0.25;
+  }
+
+  setObjective(title: string | null, hint?: string): void {
+    this.objectiveEl.innerHTML = title ? `<b>◈ ${title}</b><small>${hint ?? ''}</small>` : '';
+  }
+
+  setXP(xp: number): void {
+    (this.root.querySelector('.xp') as HTMLElement).textContent = xp > 0 ? `${xp} XP` : '';
   }
 
   tick(dt: number): void {

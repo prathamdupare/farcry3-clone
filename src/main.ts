@@ -18,7 +18,7 @@ import { HUD } from './ui/hud';
 import { bus } from './core/events';
 import { guardSystem, initGuardHearing, takedownTarget, guardEntities, guardDetection } from './ai/guards';
 import { hasComponent } from 'bitecs';
-import { world, Dead } from './ecs/world';
+import { world, Dead, AIState } from './ecs/world';
 import { OutpostSystem } from './gameplay/outposts';
 import { TowerSystem } from './gameplay/towers';
 import { MapScreen, type FastTravelPoint } from './ui/mapscreen';
@@ -31,6 +31,9 @@ import { spawnAnimal, wildlifeSystem, animalDrops, initWildlifeHearing } from '.
 import { Buggy } from './entities/vehicle';
 import { SkillSystem, SKILLS, XP_VALUES } from './gameplay/skills';
 import { SkillScreen } from './ui/skillscreen';
+import { sound } from './audio/soundmanager';
+import { PauseMenu, DeathScreen, loadSettings, type MenuSettings } from './ui/menus';
+import { QuestSystem } from './gameplay/quests';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -100,8 +103,71 @@ async function boot(): Promise<void> {
 
   const input = new Input(renderer.domElement);
   const player = new Player(physics, spawn);
-  const settings: PlayerSettings = { fov: 75, headBob: true, sensitivity: 1.0 };
+  const menuSettings = loadSettings();
+  const settings: PlayerSettings = {
+    fov: menuSettings.fov,
+    headBob: menuSettings.headBob,
+    sensitivity: menuSettings.sensitivity,
+  };
   input.sensitivity = settings.sensitivity;
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+
+  // Audio starts on first user gesture (pointer lock click)
+  renderer.domElement.addEventListener('mousedown', () => {
+    sound.init();
+    sound.resume();
+  });
+  sound.volume = menuSettings.volume;
+
+  // --- Menus / death (Phase 10) ---
+  const pauseMenu = new PauseMenu(menuSettings);
+  pauseMenu.onSettings = (s: MenuSettings) => {
+    settings.fov = s.fov;
+    settings.headBob = s.headBob;
+    input.sensitivity = s.sensitivity;
+    settings.sensitivity = s.sensitivity;
+    camera.fov = s.fov;
+    camera.updateProjectionMatrix();
+    sound.setVolume(s.volume);
+  };
+  const deathScreen = new DeathScreen();
+  deathScreen.onRespawn = () => {
+    // Respawn at nearest friendly point (liberated outpost > unlocked tower > spawn)
+    let best = spawn;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const o of outposts.outposts) {
+      if (!o.liberated) continue;
+      const d = Math.hypot(player.position.x - o.def.cx, player.position.z - o.def.cz);
+      if (d < bestD) {
+        bestD = d;
+        best = new THREE.Vector3(o.def.cx, 0, o.def.cz);
+      }
+    }
+    for (const t of towers.towers) {
+      if (!t.unlocked) continue;
+      const d = Math.hypot(player.position.x - t.def.x, player.position.z - t.def.z);
+      if (d < bestD) {
+        bestD = d;
+        best = new THREE.Vector3(t.def.x, 0, t.def.z);
+      }
+    }
+    player.teleport(new THREE.Vector3(best.x, islandHeight(best.x, best.z) + 1.2, best.z));
+    player.health = player.maxHealth;
+    bus.emit('PlayerRespawned', {});
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      if (mapScreen.isOpen) mapScreen.close();
+      else if (craftScreen.isOpen) craftScreen.close();
+      else if (skillScreen.isOpen) skillScreen.close();
+      else if (pauseMenu.isOpen) pauseMenu.close();
+      else pauseMenu.open();
+    }
+  });
+  pauseMenu.onSave = () => void writeSave(buildSave());
+
+  const quests = new QuestSystem();
 
   // --- Combat (Phase 3) ---
   const weapons = new WeaponSystem(physics, scene, camera);
@@ -109,6 +175,7 @@ async function boot(): Promise<void> {
   weapons.onDamage = (eid, dmg) => {
     const killed = damageEntity(eid, dmg);
     hud.hitmark();
+    sound.hitmark();
     if (killed) bus.emit('EntityKilled', { entity: eid, byPlayer: true, silent: false });
     return killed;
   };
@@ -224,7 +291,10 @@ async function boot(): Promise<void> {
         for (const k of Object.keys(drops)) if (k.endsWith('_hide')) drops[k] += 1;
       }
       loot.spawn(new THREE.Vector3(AIPosition.x[entity], AIPosition.y[entity], AIPosition.z[entity]), drops);
-      if (byPlayer) skills.addXp(XP_VALUES.animalKill, 'hunt');
+      if (byPlayer) {
+        skills.addXp(XP_VALUES.animalKill, 'hunt');
+        quests.complete('q_hunt');
+      }
     } else if (refs?.kind === 'guard' && byPlayer) {
       skills.addXp(silent ? XP_VALUES.silentTakedown : XP_VALUES.guardKill, silent ? 'takedown' : 'kill');
     }
@@ -243,6 +313,7 @@ async function boot(): Promise<void> {
   if (skills.has('thick_skin')) player.health = Math.min(player.maxHealth, player.health + 25);
   craftScreen.onCraft = (r) => {
     skills.addXp(XP_VALUES.craft, 'craft');
+    quests.complete('q_craft');
     // Apply mechanical effects of upgrades immediately
     if (r.id === 'ammo_pouch') {
       weapons.reserve.rifle += 60;
@@ -299,8 +370,12 @@ async function boot(): Promise<void> {
     playerConcealment: 0,
     detectionMult: 1,
     time: 0,
-    onPlayerDamaged: (dmg: number) => player.takeDamage(dmg),
+    onPlayerDamaged: (dmg: number) => {
+      player.takeDamage(dmg);
+      sound.hurt();
+    },
     spawnTracer: (from: THREE.Vector3, to: THREE.Vector3, color: number) => {
+      sound.gunshot(false, from.distanceTo(player.position));
       const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
       const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
       const line = new THREE.Line(geo, mat);
@@ -312,6 +387,13 @@ async function boot(): Promise<void> {
       }, 80);
     },
   };
+
+  // Audio SFX hooks
+  weapons.onFire = (silenced: boolean) => sound.gunshot(silenced, 0);
+  bus.on('TowerUnlocked', () => sound.towerChime());
+  bus.on('OutpostLiberated', () => sound.liberatedJingle());
+  bus.on('AlarmRaised', () => sound.alarm());
+  bus.on('SkillUnlocked', () => sound.click(1100, 0.08));
 
   const loop = new GameLoop(
     (dt) => {
@@ -337,6 +419,7 @@ async function boot(): Promise<void> {
           : player.speed2D > 6 ? 16
           : 7) * (skills.has('quiet_feet') ? 0.5 : 1);
         bus.emit('NoiseHeard', { x: player.position.x, z: player.position.z, radius, byPlayer: true });
+        sound.footstep(player.speed2D > 6);
       }
 
       // Melee takedown (Long Reach extends range)
@@ -345,6 +428,7 @@ async function boot(): Promise<void> {
         const target = takedownTarget(player.position, player.yaw, reach);
         if (target !== null) {
           damageEntity(target, 1000);
+          sound.takedown();
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
         }
       }
@@ -385,6 +469,7 @@ async function boot(): Promise<void> {
       if (input.justPressed('heal') && player.health < player.maxHealth && inventory.count('syringe') > 0) {
         inventory.remove('syringe', 1);
         player.health = Math.min(player.maxHealth, player.health + (skills.has('field_medic') ? 67 : 45));
+        sound.heal();
       }
 
       // Skill screen toggle
@@ -477,6 +562,26 @@ async function boot(): Promise<void> {
       guardCtx.playerConcealment = streamer ? streamer.concealmentAt(player.position.x, player.position.z) : 0;
       guardCtx.detectionMult = skills.has('ghost') ? 0.7 : 1;
       guardSystem(physics, dt, guardCtx);
+
+      // Music state from guard alertness
+      let musicState: 'calm' | 'alert' | 'combat' = 'calm';
+      for (const g of guardEntities) {
+        if (hasComponent(world, Dead, g)) continue;
+        const st = AIState.state[g];
+        if (st === 2) {
+          musicState = 'combat';
+          break;
+        }
+        if (st === 1 || st === 3) musicState = 'alert';
+      }
+      sound.setMusicState(musicState);
+
+      // Death check
+      if (player.health <= 0) {
+        bus.emit('PlayerDied', { cause: 'enemy fire' });
+        deathScreen.show('Shot by island militia');
+        player.health = 1; // prevent repeat until respawn
+      }
       input.endStep();
     },
     (alpha, frameDt) => {
@@ -503,6 +608,9 @@ async function boot(): Promise<void> {
         });
       }
       hud.setCompass(player.yaw, markers);
+      hud.setXP(skills.xp);
+      const q = quests.active;
+      hud.setObjective(q ? q.title : 'Island liberated — explore!', q?.hint);
       hud.tick(frameDt);
       debug.set('pos', `${player.position.x.toFixed(1)},${player.position.y.toFixed(1)},${player.position.z.toFixed(1)}`);
       debug.set('stance', player.stance + (player.isGrounded ? ' gnd' : ' air'));
