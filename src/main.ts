@@ -23,6 +23,12 @@ import { OutpostSystem } from './gameplay/outposts';
 import { TowerSystem } from './gameplay/towers';
 import { MapScreen, type FastTravelPoint } from './ui/mapscreen';
 import { writeSave, readSave, type SaveData } from './save/save';
+import { Inventory } from './gameplay/inventory';
+import { CraftScreen } from './ui/craftscreen';
+import { LootSystem } from './gameplay/loot';
+import { PlantSystem } from './gameplay/plants';
+import { spawnAnimal, wildlifeSystem, animalDrops, initWildlifeHearing } from './entities/wildlife';
+import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
@@ -156,6 +162,56 @@ async function boot(): Promise<void> {
     player.body.setTranslation({ x: p.x, y: islandHeight(p.x, p.z) + 1.2, z: p.z }, true);
   };
 
+  // --- Crafting / inventory / loot / wildlife (Phase 7) ---
+  const inventory = new Inventory();
+  if (saveData) inventory.load(saveData.inventory, saveData.craftedUpgrades);
+  const craftScreen = new CraftScreen();
+  const loot = new LootSystem(scene);
+  const plants = new PlantSystem(scene);
+  if (!usePlayground) {
+    plants.scatter(spawn.x, spawn.z - 30, 24, 60, 42);
+    // Wildlife around spawn
+    const rand = (s: number) => {
+      let a = s;
+      return () => {
+        a = (a * 16807) % 2147483647;
+        return a / 2147483647;
+      };
+    };
+    const r = rand(7);
+    for (let i = 0; i < 6; i++) {
+      const wx = spawn.x + (r() - 0.5) * 120;
+      const wz = spawn.z - 40 - r() * 120;
+      if (islandHeight(wx, wz) > 2.5) spawnAnimal(physics, scene, i % 2 === 0 ? 'deer' : 'boar', wx, wz);
+    }
+    // Scrap crates at the outpost
+    for (let i = 0; i < 3; i++) {
+      const sx = spawn.x + 30 + Math.sin(i * 2.1) * 8;
+      const sz = spawn.z - 70 + Math.cos(i * 1.3) * 8;
+      loot.spawn(new THREE.Vector3(sx, islandHeight(sx, sz), sz), { scrap: 1 }, true);
+    }
+  }
+  initWildlifeHearing((cb) => bus.on('NoiseHeard', cb));
+  bus.on('EntityKilled', ({ entity }) => {
+    const refs = entityRefs(entity);
+    if (refs?.kind === 'wildlife') {
+      loot.spawn(new THREE.Vector3(AIPosition.x[entity], AIPosition.y[entity], AIPosition.z[entity]), animalDrops(entity));
+    }
+  });
+  craftScreen.onCraft = (r) => {
+    // Apply mechanical effects of upgrades immediately
+    if (r.id === 'ammo_pouch') {
+      weapons.reserve.rifle += 60;
+      weapons.reserve.pistol += 40;
+    } else if (r.id === 'hide_vest') {
+      player.maxHealth += 25;
+      player.health += 25;
+    } else if (r.id === 'holster_quick') {
+      weapons.reloadMult = 0.75;
+    }
+    void writeSave(buildSave());
+  };
+
   const buildSave = (): SaveData => ({
     version: 1,
     savedAt: Date.now(),
@@ -171,8 +227,8 @@ async function boot(): Promise<void> {
     liberatedOutposts: outposts.outposts.filter((o) => o.liberated).map((o) => o.def.id),
     unlockedTowers: towers.towers.filter((t) => t.unlocked).map((t) => t.def.id),
     disabledAlarms: outposts.outposts.filter((o) => o.alarmDisabled).map((o) => o.def.id),
-    inventory: {},
-    craftedUpgrades: [],
+    inventory: inventory.serialize().items,
+    craftedUpgrades: inventory.serialize().upgrades,
   });
   bus.on('OutpostLiberated', () => void writeSave(buildSave()));
   bus.on('AlarmRaised', () => void writeSave(buildSave()));
@@ -238,14 +294,41 @@ async function boot(): Promise<void> {
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
         }
       }
-      // Interact: outpost alarm / tower console / takedown prompts
+      // Interact: outpost alarm / tower console / loot / plants / takedown
       const op = outposts.step(dt, player.position);
       const takedown = takedownTarget(player.position, player.yaw);
       const towerTarget = towers.interactTarget(player.position);
+      const plantTarget = plants.pickable(player.position);
+      const lootNear = loot.nearestBag(player.position);
       if (input.justPressed('interact')) {
-        if (towerTarget) towers.activate(towerTarget);
-        else if (op.outpost) outposts.disableAlarm(op.outpost);
+        if (lootNear) {
+          const items = loot.collect(player.position);
+          if (items) for (const [k, v] of Object.entries(items)) inventory.add(k, v);
+        } else if (plantTarget) {
+          plants.pick(plantTarget, performance.now() / 1000);
+          inventory.add('herb_green', 1);
+        } else if (towerTarget) {
+          towers.activate(towerTarget);
+        } else if (op.outpost) {
+          outposts.disableAlarm(op.outpost);
+        }
       }
+
+      // Heal
+      if (input.justPressed('heal') && player.health < player.maxHealth && inventory.count('syringe') > 0) {
+        inventory.remove('syringe', 1);
+        player.health = Math.min(player.maxHealth, player.health + 45);
+      }
+
+      // Craft screen toggle
+      if (input.justPressed('craft')) {
+        craftScreen.toggle(inventory);
+        if (craftScreen.isOpen) document.exitPointerLock();
+      }
+
+      // Wildlife
+      wildlifeSystem(physics, dt, player);
+      plants.update(performance.now() / 1000);
       // Map screen toggle
       if (input.justPressed('map')) {
         const points: FastTravelPoint[] = [];
@@ -271,9 +354,13 @@ async function boot(): Promise<void> {
         if (mapScreen.isOpen) document.exitPointerLock();
       }
       hud.setPrompt(
-        towerTarget
-          ? 'E — Activate relay'
-          : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
+        lootNear
+          ? 'E — Collect'
+          : plantTarget
+            ? 'E — Pick herb'
+            : towerTarget
+              ? 'E — Activate relay'
+              : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
       );
 
       // POI discovery: unlocked towers reveal in radius; proximity also discovers

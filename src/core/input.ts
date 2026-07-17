@@ -9,7 +9,7 @@ export type Action =
   | 'sprint' | 'crouch' | 'prone' | 'jump'
   | 'fire' | 'aim' | 'reload' | 'melee' | 'interact'
   | 'weapon1' | 'weapon2' | 'weapon3' | 'weaponWheel'
-  | 'throwRock' | 'heal' | 'map';
+  | 'throwRock' | 'heal' | 'map' | 'craft';
 
 const DEFAULT_BINDINGS: Record<Action, string> = {
   forward: 'KeyW',
@@ -32,6 +32,7 @@ const DEFAULT_BINDINGS: Record<Action, string> = {
   throwRock: 'KeyG',
   heal: 'KeyH',
   map: 'KeyM',
+  craft: 'Tab',
 };
 
 export class Input {
@@ -47,6 +48,7 @@ export class Input {
 
   constructor(private canvas: HTMLElement) {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Tab') e.preventDefault();
       if (e.repeat) return;
       this.down.add(e.code);
       this.pressedThisFrame.add(e.code);

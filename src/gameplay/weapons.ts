@@ -61,6 +61,7 @@ export class WeaponSystem {
   reloading = 0; // seconds remaining
   adsAmount = 0; // 0..1 smoothed
   aiming = false;
+  reloadMult = 1; // Quick Holster upgrade sets 0.75
   private cooldown = 0;
   private tracers: Tracer[] = [];
   private viewModels: Record<string, THREE.Object3D> = {};
@@ -179,7 +180,7 @@ export class WeaponSystem {
     }
 
     if (justReload && this.magAmmo[this.current.id] < this.current.magSize && this.reserve[this.current.id] > 0) {
-      this.reloading = this.current.reloadTime;
+      this.reloading = this.current.reloadTime * this.reloadMult;
       return;
     }
 
