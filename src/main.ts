@@ -28,6 +28,7 @@ import { CraftScreen } from './ui/craftscreen';
 import { LootSystem } from './gameplay/loot';
 import { PlantSystem } from './gameplay/plants';
 import { spawnAnimal, wildlifeSystem, animalDrops, initWildlifeHearing } from './entities/wildlife';
+import { Buggy } from './entities/vehicle';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -159,7 +160,7 @@ async function boot(): Promise<void> {
   const mapScreen = new MapScreen();
   const discovered = new Set<string>();
   mapScreen.onTravel = (p) => {
-    player.body.setTranslation({ x: p.x, y: islandHeight(p.x, p.z) + 1.2, z: p.z }, true);
+    player.teleport(new THREE.Vector3(p.x, islandHeight(p.x, p.z) + 1.2, p.z));
   };
 
   // --- Crafting / inventory / loot / wildlife (Phase 7) ---
@@ -192,6 +193,13 @@ async function boot(): Promise<void> {
     }
   }
   initWildlifeHearing((cb) => bus.on('NoiseHeard', cb));
+
+  // --- Vehicles (Phase 8) ---
+  let buggy: Buggy | null = null;
+  let driving = false;
+  if (!usePlayground) {
+    buggy = new Buggy(physics, scene, new THREE.Vector3(spawn.x + 6, islandHeight(spawn.x + 6, spawn.z - 6) + 0.5, spawn.z - 6));
+  }
   bus.on('EntityKilled', ({ entity }) => {
     const refs = entityRefs(entity);
     if (refs?.kind === 'wildlife') {
@@ -270,7 +278,15 @@ async function boot(): Promise<void> {
 
   const loop = new GameLoop(
     (dt) => {
-      player.step(dt, input);
+      if (driving && buggy) {
+        buggy.drive(dt, input);
+        // Player rides at the seat; camera follows via player position
+        const bp = buggy.position;
+        player.teleport(new THREE.Vector3(bp.x, bp.y + 0.4, bp.z));
+      } else {
+        player.step(dt, input);
+        buggy?.idle(dt);
+      }
       if (input.justPressed('weapon1')) weapons.equip('rifle');
       if (input.justPressed('weapon2')) weapons.equip('pistol');
 
@@ -294,13 +310,26 @@ async function boot(): Promise<void> {
           bus.emit('EntityKilled', { entity: target, byPlayer: true, silent: true });
         }
       }
-      // Interact: outpost alarm / tower console / loot / plants / takedown
+      // Interact: vehicle / outpost alarm / tower console / loot / plants / takedown
       const op = outposts.step(dt, player.position);
       const takedown = takedownTarget(player.position, player.yaw);
       const towerTarget = towers.interactTarget(player.position);
       const plantTarget = plants.pickable(player.position);
       const lootNear = loot.nearestBag(player.position);
-      if (input.justPressed('interact')) {
+      const buggyNear = buggy ? player.position.distanceTo(buggy.position) < 3.2 : false;
+      if (input.justPressed('interact') && buggy) {
+        if (driving) {
+          driving = false;
+          buggy.occupied = false;
+          // Place player beside the buggy
+          const bp = buggy.position;
+          player.teleport(new THREE.Vector3(bp.x + 2.2, islandHeight(bp.x + 2.2, bp.z) + 1.0, bp.z));
+        } else if (buggyNear) {
+          driving = true;
+          buggy.occupied = true;
+        }
+      }
+      if (!driving && input.justPressed('interact')) {
         if (lootNear) {
           const items = loot.collect(player.position);
           if (items) for (const [k, v] of Object.entries(items)) inventory.add(k, v);
@@ -354,13 +383,17 @@ async function boot(): Promise<void> {
         if (mapScreen.isOpen) document.exitPointerLock();
       }
       hud.setPrompt(
-        lootNear
-          ? 'E — Collect'
-          : plantTarget
-            ? 'E — Pick herb'
-            : towerTarget
-              ? 'E — Activate relay'
-              : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
+        driving
+          ? 'E — Exit buggy'
+          : buggyNear
+            ? 'E — Drive buggy'
+            : lootNear
+              ? 'E — Collect'
+              : plantTarget
+                ? 'E — Pick herb'
+                : towerTarget
+                  ? 'E — Activate relay'
+                  : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
       );
 
       // POI discovery: unlocked towers reveal in radius; proximity also discovers
@@ -404,6 +437,7 @@ async function boot(): Promise<void> {
     (alpha, frameDt) => {
       streamer?.update(player.position);
       player.updateCamera(camera, alpha, settings);
+      buggy?.syncMeshes();
       weapons.updateViewmodel(frameDt, player.speed2D, performance.now() / 1000);
       hud.setAmmo(weapons.ammoLabel, weapons.current.name, weapons.reloading > 0);
       hud.setHealth(player.health / player.maxHealth);

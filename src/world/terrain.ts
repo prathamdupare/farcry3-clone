@@ -73,12 +73,13 @@ function buildChunkCollider(physics: Physics, cx: number, cz: number): RAPIER.Co
   const ox = cx * CHUNK_SIZE;
   const oz = cz * CHUNK_SIZE;
   const step = CHUNK_SIZE / CHUNK_RES;
-  // Rapier heightfield: column-major, local x/z in [-0.5, 0.5] * scale
+  // Rapier heightfield heights are COLUMN-major: element (row j, col i) at
+  // index j + i*(nrows+1). Col i maps to local x, row j to local z.
   for (let j = 0; j < verts; j++) {
     for (let i = 0; i < verts; i++) {
       const wx = ox - CHUNK_SIZE / 2 + i * step;
       const wz = oz - CHUNK_SIZE / 2 + j * step;
-      heights[j * verts + i] = islandHeight(wx, wz);
+      heights[i * verts + j] = islandHeight(wx, wz);
     }
   }
   return physics.world.createCollider(

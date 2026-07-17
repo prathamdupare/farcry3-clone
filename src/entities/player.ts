@@ -54,6 +54,15 @@ export class Player {
   health = 100;
   maxHealth = 100;
 
+  /** Hard move (fast travel, vehicle riding): resets interpolation state. */
+  teleport(pos: THREE.Vector3): void {
+    this.body.setTranslation(pos, true);
+    this.curPos.copy(pos);
+    this.prevPos.copy(pos);
+    this.hvel.set(0, 0, 0);
+    this.vy = 0;
+  }
+
   addRecoil(pitch: number, yaw: number): void {
     this.pitch = THREE.MathUtils.clamp(this.pitch + pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
     this.yaw += yaw;
