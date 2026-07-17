@@ -51,6 +51,18 @@ export class Player {
   private prevPos = new THREE.Vector3();
   private curPos = new THREE.Vector3();
 
+  health = 100;
+  maxHealth = 100;
+
+  addRecoil(pitch: number, yaw: number): void {
+    this.pitch = THREE.MathUtils.clamp(this.pitch + pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+    this.yaw += yaw;
+  }
+
+  takeDamage(dmg: number): void {
+    this.health = Math.max(0, this.health - dmg);
+  }
+
   constructor(
     private physics: Physics,
     spawn: THREE.Vector3,
