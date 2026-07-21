@@ -53,8 +53,8 @@ export class OutpostSystem {
       const wx = def.cx + Math.cos(a) * def.radius;
       const wz = def.cz + Math.sin(a) * def.radius;
       const wy = islandHeight(wx, wz);
-      // skip south segment as entrance
-      if (i === 6) continue;
+      // skip south segment as entrance; skip segments that would be underwater
+      if (i === 6 || wy < 0.5) continue;
       const wall = new THREE.Mesh(new THREE.BoxGeometry(def.radius * 0.7, 2.2, 0.25), wallMat);
       wall.position.set(wx, wy + 1.1, wz);
       wall.rotation.y = -a + Math.PI / 2;

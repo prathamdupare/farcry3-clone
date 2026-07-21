@@ -187,7 +187,7 @@ export function guardSystem(physics: Physics, dt: number, ctx: GuardContext): vo
     // --- perception ---
     const vis = canSeePlayer(physics, eid, ctx);
     if (vis > 0) {
-      const rate = vis * (state === AIStateEnum.Alert ? 10 : 1.6) * ctx.detectionMult;
+      const rate = vis * (state === AIStateEnum.Alert ? 10 : 1.6) * (ctx.detectionMult ?? 1);
       AIState.detect[eid] = Math.min(1, AIState.detect[eid] + rate * dt);
       if (AIState.detect[eid] >= 1 && state !== AIStateEnum.Alert) {
         setState(eid, AIStateEnum.Alert);

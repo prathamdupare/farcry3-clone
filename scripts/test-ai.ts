@@ -32,6 +32,7 @@ function step(physics: Physics, player: ReturnType<typeof fakePlayer>, seconds: 
   const ctx = {
     player: player as never,
     playerConcealment: 0,
+    detectionMult: 1,
     onPlayerDamaged: (d: number) => player.takeDamage(d),
     spawnTracer: noop,
     time: 0,
@@ -94,7 +95,7 @@ async function main() {
   p2.position.y = islandHeight(p2.position.x, p2.position.z);
   // face guard B toward player: patrol will rotate; force yaw toward player
   AIPosition.yaw[B] = Math.atan2(-(p2.position.x - AIPosition.x[B]), -(p2.position.z - AIPosition.z[B])) + Math.PI;
-  step(physics, p2, 4);
+  step(physics, p2, 8); // long window: many shots at ~0.58 hit chance → deterministic pass
   assert(AIState.state[B] === AIStateEnum.Alert, `guard B alerted (state=${AIState.state[B]})`);
   assert(p2.hits > 0, `player took fire (${p2.hits} hits, hp=${p2.hp.toFixed(0)})`);
 

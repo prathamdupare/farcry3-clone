@@ -34,6 +34,10 @@ import { SkillScreen } from './ui/skillscreen';
 import { sound } from './audio/soundmanager';
 import { PauseMenu, DeathScreen, loadSettings, type MenuSettings } from './ui/menus';
 import { QuestSystem } from './gameplay/quests';
+import { buildOutpostDefs, buildTowerDefs } from './gameplay/content';
+import { spawnStalker, stalkerSystem } from './entities/predator';
+import { RockSystem } from './gameplay/rocks';
+import { Boat } from './entities/boat';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -193,38 +197,21 @@ async function boot(): Promise<void> {
       dummies.push(spawnDummy(physics, scene, new THREE.Vector3(dx, islandHeight(dx, dz), dz)));
     }
     initGuardHearing();
-    // First outpost: "Driftwood Camp" inland from spawn beach
-    const ox = spawn.x + 30;
-    const oz = spawn.z - 70;
-    outposts.spawnOutpost(
-      {
-        id: 'driftwood-camp',
-        name: 'Driftwood Camp',
-        cx: ox,
-        cz: oz,
-        radius: 16,
-        alarmOffset: { x: 2, z: -3 },
-        guards: [
-          [{ x: -8, z: -8 }, { x: 8, z: -8 }],
-          [{ x: 8, z: 6 }, { x: -6, z: 8 }, { x: 2, z: 12 }],
-          [{ x: 0, z: 0 }, { x: -10, z: 2 }, { x: 6, z: -10 }],
-          [{ x: 12, z: 0 }, { x: 12, z: -12 }],
-        ],
-      },
-      {
-        liberated: saveData?.liberatedOutposts.includes('driftwood-camp') ?? false,
-        alarmDisabled: saveData?.disabledAlarms.includes('driftwood-camp') ?? false,
-      },
-    );
+    // Island content: 6 outposts + 4 relays (Phase 12)
+    for (const def of buildOutpostDefs()) {
+      outposts.spawnOutpost(def, {
+        liberated: saveData?.liberatedOutposts.includes(def.id) ?? false,
+        alarmDisabled: saveData?.disabledAlarms.includes(def.id) ?? false,
+      });
+    }
   }
 
   // --- Towers / signal relays (Phase 6) ---
   const towers = new TowerSystem(physics, scene);
   if (!usePlayground) {
-    towers.spawnTower(
-      { id: 'relay-south', name: 'South Shore Relay', x: spawn.x - 60, z: spawn.z - 160, revealRadius: 350 },
-      saveData?.unlockedTowers.includes('relay-south') ?? false,
-    );
+    for (const def of buildTowerDefs()) {
+      towers.spawnTower(def, saveData?.unlockedTowers.includes(def.id) ?? false);
+    }
   }
   const mapScreen = new MapScreen();
   const discovered = new Set<string>();
@@ -269,6 +256,47 @@ async function boot(): Promise<void> {
   if (!usePlayground) {
     buggy = new Buggy(physics, scene, new THREE.Vector3(spawn.x + 6, islandHeight(spawn.x + 6, spawn.z - 6) + 0.5, spawn.z - 6));
   }
+
+  // --- Boat, rocks, predators (Phase 12) ---
+  let boat: Boat | null = null;
+  let boating = false;
+  const rocks = new RockSystem(scene);
+  if (!usePlayground) {
+    // Boat moored off the spawn beach
+    let bx = spawn.x;
+    let bz = spawn.z;
+    for (let r = 0; r < 120; r += 4) {
+      bz = spawn.z + r;
+      if (islandHeight(bx, bz) < -1.5) break; // find open water
+    }
+    boat = new Boat(scene, bx, bz);
+    // Stalkers prowl the jungle belt
+    const sr = (s: number) => {
+      let a = s;
+      return () => {
+        a = (a * 16807) % 2147483647;
+        return a / 2147483647;
+      };
+    };
+    const rnd = sr(99);
+    for (let i = 0; i < 4; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = 250 + rnd() * 350;
+      const sx = Math.cos(a) * d;
+      const sz = Math.sin(a) * d;
+      if (islandHeight(sx, sz) > 4) spawnStalker(physics, scene, sx, sz);
+    }
+  }
+  const stalkerCtx = {
+    player,
+    onPlayerDamaged: (dmg: number) => {
+      player.takeDamage(dmg);
+      sound.hurt();
+    },
+    onAttackGuard: () => {
+      sound.gunshot(true, 20); // muffled scuffle — cheap placeholder
+    },
+  };
   // --- Skills / XP (Phase 9) ---
   const skills = new SkillSystem();
   if (saveData) skills.load(saveData.player.xp, saveData.player.skills);
@@ -402,10 +430,25 @@ async function boot(): Promise<void> {
         // Player rides at the seat; camera follows via player position
         const bp = buggy.position;
         player.teleport(new THREE.Vector3(bp.x, bp.y + 0.4, bp.z));
+      } else if (boating && boat) {
+        boat.drive(dt, input);
+        const bp = boat.position;
+        player.teleport(new THREE.Vector3(bp.x, bp.y + 0.9, bp.z));
       } else {
         player.step(dt, input);
         buggy?.idle(dt);
+        boat?.idle();
       }
+
+      // Rock throw (distraction)
+      if (input.justPressed('throwRock')) {
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        const eye = player.position.clone();
+        eye.y += 1.5;
+        rocks.throw(eye, dir);
+      }
+      rocks.update(dt);
+      stalkerSystem(physics, dt, stalkerCtx);
       if (input.justPressed('weapon1')) weapons.equip('rifle');
       if (input.justPressed('weapon2')) weapons.equip('pistol');
 
@@ -439,19 +482,39 @@ async function boot(): Promise<void> {
       const plantTarget = plants.pickable(player.position);
       const lootNear = loot.nearestBag(player.position);
       const buggyNear = buggy ? player.position.distanceTo(buggy.position) < 3.2 : false;
-      if (input.justPressed('interact') && buggy) {
-        if (driving) {
+      const boatNear = boat ? player.position.distanceTo(boat.position) < 3.5 : false;
+      if (input.justPressed('interact')) {
+        if (driving && buggy) {
           driving = false;
           buggy.occupied = false;
-          // Place player beside the buggy
           const bp = buggy.position;
           player.teleport(new THREE.Vector3(bp.x + 2.2, islandHeight(bp.x + 2.2, bp.z) + 1.0, bp.z));
-        } else if (buggyNear) {
+        } else if (boating && boat) {
+          boating = false;
+          boat.occupied = false;
+          // Step ashore toward land
+          const bp = boat.position;
+          let lx = bp.x;
+          let lz = bp.z;
+          for (let r = 2; r < 40; r += 2) {
+            const tx = bp.x + 2 * r * 0.1;
+            const tz = bp.z - r;
+            if (islandHeight(tx, tz) > 0.5) {
+              lx = tx;
+              lz = tz;
+              break;
+            }
+          }
+          player.teleport(new THREE.Vector3(lx, islandHeight(lx, lz) + 1.0, lz));
+        } else if (buggyNear && buggy) {
           driving = true;
           buggy.occupied = true;
+        } else if (boatNear && boat) {
+          boating = true;
+          boat.occupied = true;
         }
       }
-      if (!driving && input.justPressed('interact')) {
+      if (!driving && !boating && input.justPressed('interact')) {
         if (lootNear) {
           const items = loot.collect(player.position);
           if (items) for (const [k, v] of Object.entries(items)) inventory.add(k, v);
@@ -514,15 +577,19 @@ async function boot(): Promise<void> {
       hud.setPrompt(
         driving
           ? 'E — Exit buggy'
-          : buggyNear
-            ? 'E — Drive buggy'
-            : lootNear
-              ? 'E — Collect'
-              : plantTarget
-                ? 'E — Pick herb'
-                : towerTarget
-                  ? 'E — Activate relay'
-                  : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
+          : boating
+            ? 'E — Disembark'
+            : buggyNear
+              ? 'E — Drive buggy'
+              : boatNear
+                ? 'E — Board boat'
+                : lootNear
+                  ? 'E — Collect'
+                  : plantTarget
+                    ? 'E — Pick herb'
+                    : towerTarget
+                      ? 'E — Activate relay'
+                      : (op.prompt ?? (takedown !== null ? 'F — Takedown' : null)),
       );
 
       // POI discovery: unlocked towers reveal in radius; proximity also discovers
@@ -630,7 +697,7 @@ async function boot(): Promise<void> {
   bootScreen.classList.add('hidden');
   loop.start();
 
-  (window as unknown as { __game: unknown }).__game = { renderer, scene, camera, backend, player, input, streamer };
+  (window as unknown as { __game: unknown }).__game = { renderer, scene, camera, backend, player, input, streamer, THREE };
 }
 
 boot().catch((err) => {

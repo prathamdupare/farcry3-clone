@@ -18,18 +18,21 @@ const OUTPOST_NAMES = [
 
 const TOWER_NAMES = ['South Shore Relay', 'North Cape Relay', 'East Bluff Relay', 'West Point Relay'];
 
-/** Find a flat-ish land spot near (bx, bz); deterministic via seed. */
+/** Find a flat-ish land spot near (bx, bz); deterministic via seed.
+ *  Widens the search ring if nothing valid nearby. */
 function findSpot(bx: number, bz: number, seed: number): { x: number; z: number } {
   const rand = mulberry32(seed);
   const n = { x: 0, y: 1, z: 0 };
-  for (let tries = 0; tries < 60; tries++) {
-    const x = bx + (rand() - 0.5) * 120;
-    const z = bz + (rand() - 0.5) * 120;
-    const h = islandHeight(x, z);
-    if (h < 4 || h > 32) continue;
-    terrainNormal(x, z, n);
-    if (n.y < 0.92) continue; // too steep
-    return { x, z };
+  for (const jitter of [120, 260, 420]) {
+    for (let tries = 0; tries < 60; tries++) {
+      const x = bx + (rand() - 0.5) * jitter;
+      const z = bz + (rand() - 0.5) * jitter;
+      const h = islandHeight(x, z);
+      if (h < 4 || h > 30) continue;
+      terrainNormal(x, z, n);
+      if (n.y < 0.88) continue; // too steep
+      return { x, z };
+    }
   }
   return { x: bx, z: bz }; // fallback
 }
