@@ -13,14 +13,19 @@ disabled for textured external models so textures show as-is.
 
 Supported model ids (match keys in manifest.json):
 
-| id            | replaces            |
-|---------------|---------------------|
-| tree_palm     | palm archetype      |
-| tree_broadleaf| broadleaf archetype |
-| tree_kapok    | kapok archetype     |
-| shrub         | shrubs              |
-| rock          | boulders            |
-| grass         | grass tufts         |
+| id             | replaces             |
+|----------------|----------------------|
+| tree_palm      | palm archetype       |
+| tree_broadleaf | broadleaf archetype  |
+| tree_kapok     | kapok archetype      |
+| shrub          | shrubs               |
+| rock           | boulders             |
+| grass          | grass tufts          |
+| barrel         | world prop (outpost) |
+| crate          | world prop (outpost) |
+| chest          | world prop (outpost) |
+| ship_wreck     | world prop (coast)   |
+| fence          | world prop (outpost) |
 
 Notes:
 - GLBs must be **uncompressed** and **non-Draco** (no Draco/KTX2 loaders pulled

@@ -20,7 +20,20 @@ export type ModelId =
   | 'tree_kapok'
   | 'shrub'
   | 'rock'
-  | 'grass';
+  | 'grass'
+  | 'barrel'
+  | 'crate'
+  | 'chest'
+  | 'ship_wreck'
+  | 'fence'
+  | 'weapon_rifle'
+  | 'weapon_pistol'
+  | 'target_dummy'
+  | 'enemy_guard'
+  | 'animal_deer'
+  | 'animal_bunny'
+  | 'animal_pig'
+  | 'animal_tiger';
 
 interface RegistryEntry {
   geometry: THREE.BufferGeometry;

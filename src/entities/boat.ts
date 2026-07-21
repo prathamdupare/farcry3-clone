@@ -14,8 +14,8 @@ export class Boat {
   group: THREE.Group;
   occupied = false;
   private pos: THREE.Vector3;
-  private heading = 0;
-  private speed = 0;
+  private _heading = 0;
+  private _speed = 0;
 
   constructor(scene: THREE.Scene, x: number, z: number) {
     this.pos = new THREE.Vector3(x, 0.25, z);
@@ -42,36 +42,42 @@ export class Boat {
     return this.pos;
   }
 
+  get heading(): number {
+    return this._heading;
+  }
+
   drive(dt: number, input: Input): void {
     const fwd = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 0.5 : 0);
-    const steer = (input.isDown('left') ? 1 : 0) - (input.isDown('right') ? 1 : 0);
-    this.speed += fwd * ACCEL * dt;
-    this.speed *= Math.max(0, 1 - dt * 0.7); // water drag
-    this.speed = THREE.MathUtils.clamp(this.speed, -4, MAX_SPEED);
-    this.heading += steer * TURN_RATE * dt * Math.min(1, Math.abs(this.speed) / 4) * Math.sign(this.speed || 1);
+    const steer = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
+    this._speed += fwd * ACCEL * dt;
+    this._speed *= Math.max(0, 1 - dt * 0.7); // water drag
+    // Wave effect: slight speed oscillation
+    this._speed += Math.sin(performance.now() / 1200) * 0.02;
+    this._speed = THREE.MathUtils.clamp(this._speed, -4, MAX_SPEED);
+    this._heading += steer * TURN_RATE * dt * Math.min(1, Math.abs(this._speed) / 4) * Math.sign(this._speed || 1);
 
-    const nx = this.pos.x - Math.sin(this.heading) * this.speed * dt;
-    const nz = this.pos.z - Math.cos(this.heading) * this.speed * dt;
-    // Block beaching: stop if terrain rises above waterline
-    if (islandHeight(nx, nz) < -0.4) {
+    const nx = this.pos.x - Math.sin(this._heading) * this._speed * dt;
+    const nz = this.pos.z - Math.cos(this._heading) * this._speed * dt;
+    // Block beaching: stop if terrain rises above waterline (relaxed threshold)
+    if (islandHeight(nx, nz) < 0.3) {
       this.pos.x = nx;
       this.pos.z = nz;
     } else {
-      this.speed *= 0.5;
+      this._speed *= 0.5;
     }
-    this.pos.y = 0.25 + Math.sin(performance.now() / 700) * 0.06; // gentle bob
+    this.pos.y = 0.25 + Math.sin(performance.now() / 700) * 0.08; // gentle bob
     this.syncMesh();
   }
 
   idle(): void {
-    this.speed *= 0.95;
+    this._speed *= 0.95;
     this.pos.y = 0.25 + Math.sin(performance.now() / 700) * 0.06;
     this.syncMesh();
   }
 
   private syncMesh(): void {
     this.group.position.copy(this.pos);
-    this.group.rotation.y = this.heading;
+    this.group.rotation.y = this._heading;
     this.group.rotation.z = Math.sin(performance.now() / 900) * 0.02;
   }
 }

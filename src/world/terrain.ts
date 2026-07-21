@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { RAPIER, type Physics } from '../core/physics';
-import { islandHeight, terrainNormal } from './heightmap';
+import { islandHeight, terrainNormal, roadFactor, forestDensity } from './heightmap';
 import { FoliageChunk } from './foliage';
 
 export const CHUNK_SIZE = 64;
@@ -15,14 +15,18 @@ const CHUNK_RES = 32; // quads per side near player → 33x33 verts, 2m spacing
 const CHUNK_RES_LOD = 8; // far chunks: 8x8 quads (LOD ring; small T-junction cracks accepted, hidden by fog)
 const LOD_DIST = 2.5; // chunks beyond this (euclidean) use low res
 const VIEW_RADIUS = 5; // chunks
-const PHYS_RADIUS = 2;
+const PHYS_RADIUS = 3;
 const LOAD_BUDGET = 2; // chunks generated per frame
 
 const SAND = new THREE.Color(0xd9c27a);
 const GRASS = new THREE.Color(0x4e8a3c);
 const JUNGLE = new THREE.Color(0x2f6b2e);
+const DARK_JUNGLE = new THREE.Color(0x1f4f1e); // dense forest floor
 const ROCK = new THREE.Color(0x77706a);
 const SNOW = new THREE.Color(0xd8d8d0);
+const DIRT_ROAD = new THREE.Color(0x9a8660);
+const MUD = new THREE.Color(0x6b5a3a);
+const LATERITE = new THREE.Color(0x8b5e3c); // red laterite patches
 
 interface Chunk {
   cx: number;
@@ -48,14 +52,40 @@ function buildChunkGeometry(cx: number, cz: number, res: number): THREE.BufferGe
     const h = islandHeight(wx, wz);
     pos.setXYZ(i, wx, h, wz);
 
-    // Splat by height + slope (vertex colors; TSL texture splat in polish pass)
+    // Splat by height + slope + biome
     terrainNormal(wx, wz, n);
     const slope = 1 - n.y; // 0 flat → 1 vertical
-    if (h < 2.2) c.copy(SAND);
-    else if (h < 34) c.lerpColors(GRASS, JUNGLE, Math.min(1, (h - 2) / 30));
-    else c.copy(ROCK);
+    const road = roadFactor(wx, wz);
+    const forest = forestDensity(wx, wz);
+
+    if (h < 2.2) {
+      c.copy(SAND);
+    } else if (h < 34) {
+      // Blend grass→jungle, darken in dense forest
+      c.lerpColors(GRASS, JUNGLE, Math.min(1, (h - 2) / 30));
+      if (forest > 0.6) c.lerp(DARK_JUNGLE, (forest - 0.6) * 2.5);
+      // Laterite patches at mid-elevation
+      if (h > 12 && h < 25) {
+        const lat = ((Math.sin(wx * 0.03 + 1.7) * Math.sin(wz * 0.04 + 3.1) + 1) * 0.5);
+        if (lat > 0.7) c.lerp(LATERITE, (lat - 0.7) * 1.5);
+      }
+    } else {
+      c.copy(ROCK);
+    }
+
+    // Steep slopes → rock
     if (slope > 0.35) c.lerp(ROCK, Math.min(1, (slope - 0.35) * 2.5));
-    if (h > 60 && slope < 0.4) c.lerp(SNOW, 0.6);
+    // Snowcaps
+    if (h > 65 && slope < 0.4) c.lerp(SNOW, 0.6);
+
+    // Valley floors → mud
+    if (h > 1 && h < 5 && slope < 0.15) c.lerp(MUD, 0.4);
+
+    // Road overlay
+    if (road > 0.3) {
+      c.lerp(DIRT_ROAD, road * 0.7);
+    }
+
     // subtle variation
     const v = ((Math.sin(wx * 12.9898 + wz * 78.233) * 43758.5453) % 1) * 0.06;
     c.offsetHSL(0, 0, v);
@@ -141,6 +171,17 @@ export class TerrainStreamer {
       if (this.chunks.has(this.key(cx, cz))) continue;
       this.loadChunk(cx, cz);
       budget--;
+    }
+
+    // Dynamic physics collider streaming for loaded chunks
+    for (const chunk of this.chunks.values()) {
+      const dist = Math.hypot(chunk.cx - pcx, chunk.cz - pcz);
+      if (dist <= PHYS_RADIUS && !chunk.collider) {
+        chunk.collider = buildChunkCollider(this.physics, chunk.cx, chunk.cz);
+      } else if (dist > PHYS_RADIUS + 1 && chunk.collider) {
+        this.physics.world.removeCollider(chunk.collider, true);
+        chunk.collider = null;
+      }
     }
 
     // Unload outside hysteresis band

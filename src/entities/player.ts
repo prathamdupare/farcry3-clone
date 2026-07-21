@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { RAPIER, type Physics } from '../core/physics';
 import type { Input } from '../core/input';
+import { islandHeight } from '../world/heightmap';
 
 export type Stance = 'stand' | 'crouch' | 'prone';
 
@@ -168,6 +169,21 @@ export class Player {
     const p = this.body.translation();
     this.prevPos.copy(this.curPos);
     this.curPos.set(p.x + move.x, p.y + move.y, p.z + move.z);
+
+    // Island boundary enforcement (prevent walking into endless ocean void)
+    const distFromCenter = Math.hypot(this.curPos.x, this.curPos.z);
+    const MAX_MAP_RADIUS = 1150;
+    if (distFromCenter > MAX_MAP_RADIUS) {
+      const angle = Math.atan2(this.curPos.z, this.curPos.x);
+      this.curPos.x = Math.cos(angle) * MAX_MAP_RADIUS;
+      this.curPos.z = Math.sin(angle) * MAX_MAP_RADIUS;
+    }
+    // Void fall protection: if below ocean bed (-15m), reset to surface
+    if (this.curPos.y < -15) {
+      this.curPos.y = Math.max(0, islandHeight(this.curPos.x, this.curPos.z)) + 2;
+      this.vy = 0;
+    }
+
     this.body.setTranslation(this.curPos, true);
 
     if (this.grounded && this.vy < 0) this.vy = -0.5;

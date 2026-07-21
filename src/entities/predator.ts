@@ -27,7 +27,15 @@ const LUNGE_RANGE = 2.6;
 const SPEED_STALK = 3.2;
 const SPEED_CHARGE = 7.5;
 
-export function spawnStalker(physics: Physics, scene: THREE.Scene, x: number, z: number): number {
+import type { ModelRegistry } from '../assets/models';
+
+export function spawnStalker(
+  physics: Physics,
+  scene: THREE.Scene,
+  x: number,
+  z: number,
+  models?: ModelRegistry,
+): number {
   const eid = addEntity(world);
   addComponent(world, Health, eid);
   addComponent(world, Faction, eid);
@@ -41,23 +49,34 @@ export function spawnStalker(physics: Physics, scene: THREE.Scene, x: number, z:
   AIPosition.y[eid] = y;
   AIPosition.z[eid] = z;
 
-  const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + 0.5, z));
+  const body = physics.world.createRigidBody(
+    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + 0.5, z),
+  );
   const collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(0.35, 0.3), body);
 
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x2e2a24, roughness: 0.9 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 6), mat);
-  torso.rotation.x = Math.PI / 2;
-  torso.position.y = 0.5;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 5), mat);
-  head.position.set(0, 0.55, 0.65);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffcc22, emissive: 0xcc8800 });
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 4, 4), eyeMat);
-    eye.position.set(s * 0.08, 0.6, 0.82);
-    group.add(eye);
+  const tigerModel = models?.get('animal_tiger');
+
+  if (tigerModel) {
+    const mesh = new THREE.Mesh(tigerModel.geometry, tigerModel.material || undefined);
+    mesh.rotation.y = Math.PI; // Face forward
+    mesh.scale.setScalar(1.2);
+    group.add(mesh);
+  } else {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2e2a24, roughness: 0.9 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 6), mat);
+    torso.rotation.x = Math.PI / 2;
+    torso.position.y = 0.5;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 5), mat);
+    head.position.set(0, 0.55, 0.65);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffcc22, emissive: 0xcc8800 });
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 4, 4), eyeMat);
+      eye.position.set(s * 0.08, 0.6, 0.82);
+      group.add(eye);
+    }
+    group.add(torso, head);
   }
-  group.add(torso, head);
   group.position.set(x, y, z);
   scene.add(group);
 

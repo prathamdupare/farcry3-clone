@@ -9,7 +9,7 @@ export type Action =
   | 'sprint' | 'crouch' | 'prone' | 'jump'
   | 'fire' | 'aim' | 'reload' | 'melee' | 'interact'
   | 'weapon1' | 'weapon2' | 'weapon3' | 'weaponWheel'
-  | 'throwRock' | 'heal' | 'map' | 'craft' | 'skills';
+  | 'throwRock' | 'heal' | 'map' | 'craft' | 'skills' | 'inventory';
 
 const DEFAULT_BINDINGS: Record<Action, string> = {
   forward: 'KeyW',
@@ -34,6 +34,7 @@ const DEFAULT_BINDINGS: Record<Action, string> = {
   map: 'KeyM',
   craft: 'Tab',
   skills: 'KeyK',
+  inventory: 'KeyI',
 };
 
 export class Input {

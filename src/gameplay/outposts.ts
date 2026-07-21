@@ -12,6 +12,8 @@ import { world, Dead, AIState, AIStateEnum } from '../ecs/world';
 import { hasComponent } from 'bitecs';
 import { bus } from '../core/events';
 
+import type { ModelRegistry } from '../assets/models';
+
 export interface OutpostDef {
   id: string;
   name: string;
@@ -40,6 +42,7 @@ export class OutpostSystem {
   constructor(
     private physics: Physics,
     private scene: THREE.Scene,
+    private models?: ModelRegistry,
   ) {}
 
   spawnOutpost(def: OutpostDef, opts: { liberated: boolean; alarmDisabled: boolean }): Outpost {
@@ -110,7 +113,7 @@ export class OutpostSystem {
     if (!opts.liberated) {
       for (const loop of def.guards) {
         const absLoop = loop.map((p) => ({ x: def.cx + p.x, z: def.cz + p.z }));
-        guardEids.push(spawnGuard(this.physics, this.scene, { outpostId: def.id, waypoints: absLoop }));
+        guardEids.push(spawnGuard(this.physics, this.scene, { outpostId: def.id, waypoints: absLoop }, this.models));
       }
     }
 

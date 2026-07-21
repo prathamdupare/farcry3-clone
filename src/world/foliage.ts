@@ -7,13 +7,15 @@
  * Placement deterministic per chunk (seeded PRNG) — stable across streaming.
  */
 import * as THREE from 'three/webgpu';
-import { islandHeight, mulberry32 } from './heightmap';
+import { islandHeight, mulberry32, forestDensity, roadFactor } from './heightmap';
 import { CHUNK_SIZE } from './terrain';
 import type { ModelRegistry, ModelId } from '../assets/models';
 
-const GRASS_PER_CHUNK = 650;
-const TREES_PER_CHUNK = 14;
-const SHRUBS_PER_CHUNK = 10;
+const GRASS_PER_CHUNK = 700;
+const TREES_PER_CHUNK_BASE = 14;
+const TREES_PER_CHUNK_MAX = 35; // dense jungle zones
+const SHRUBS_PER_CHUNK_BASE = 10;
+const SHRUBS_PER_CHUNK_MAX = 22;
 const ROCKS_PER_CHUNK = 6;
 
 /** Optional drop-in registry for real glTF models (set from main after boot). */
@@ -177,10 +179,14 @@ export class FoliageChunk {
       const wx = cx * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const wz = cz * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const h = islandHeight(wx, wz);
-      if (h < 2.5 || h > 40) continue;
-      // clumping: skip ~60% of candidates in sparse zones
+      if (h < 2.5 || h > 45) continue;
+      // Roads suppress grass
+      if (roadFactor(wx, wz) > 0.5) continue;
+      // clumping: skip candidates in sparse zones, boosted in forests
+      const fd = forestDensity(wx, wz);
       const density = 0.5 + 0.5 * Math.sin(wx * 0.045 + 7.3) * Math.sin(wz * 0.05 + 2.1);
-      if (rand() > density * 1.15) continue;
+      const threshold = fd > 0.5 ? density * 1.4 : density * 1.15;
+      if (rand() > threshold) continue;
       dummy.position.set(wx, h - 0.03, wz);
       dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.25);
       const s = 0.55 + rand() * 0.75;
@@ -188,7 +194,9 @@ export class FoliageChunk {
       dummy.updateMatrix();
       grass.setMatrixAt(gi, dummy.matrix);
       if (!usingExternal('grass')) {
-        col.setHSL(0.26 + rand() * 0.06, 0.5 + rand() * 0.25, 0.32 + rand() * 0.18);
+        // Darker grass in dense forest
+        const lBase = fd > 0.6 ? 0.22 : 0.32;
+        col.setHSL(0.26 + rand() * 0.06, 0.5 + rand() * 0.25, lBase + rand() * 0.18);
         grass.setColorAt(gi, col);
       }
       gi++;
@@ -211,13 +219,19 @@ export class FoliageChunk {
       { id: 'tree_broadleaf', procedural: S.broadGeo, list: [], cols: [] },
       { id: 'tree_kapok', procedural: S.kapokGeo, list: [], cols: [] },
     ];
-    for (let i = 0; i < TREES_PER_CHUNK * 3; i++) {
+    // Sample chunk center forest density to determine tree budget
+    const chunkForest = forestDensity(cx * CHUNK_SIZE, cz * CHUNK_SIZE);
+    const treeBudget = Math.round(TREES_PER_CHUNK_BASE + (TREES_PER_CHUNK_MAX - TREES_PER_CHUNK_BASE) * Math.min(1, chunkForest * 1.3));
+    for (let i = 0; i < treeBudget * 3; i++) {
       const wx = cx * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const wz = cz * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const h = islandHeight(wx, wz);
-      if (h < 2.5 || h > 38) continue;
-      // forest clumping: some areas dense, some empty
-      const forest = 0.5 + 0.5 * Math.sin(wx * 0.02 + 3.7) * Math.sin(wz * 0.024 + 9.2);
+      if (h < 2.5 || h > 45) continue;
+      // Roads suppress trees
+      if (roadFactor(wx, wz) > 0.4) continue;
+      // forest clumping: use biome density
+      const fd = forestDensity(wx, wz);
+      const forest = fd * 0.7 + 0.3 * (0.5 + 0.5 * Math.sin(wx * 0.02 + 3.7) * Math.sin(wz * 0.024 + 9.2));
       if (rand() > forest * 1.3) continue;
       // archetype by stable spatial hash → groves of same type
       const grove = Math.abs(Math.sin(Math.floor(wx / 55) * 12.9 + Math.floor(wz / 55) * 78.2) * 43758.5) % 1;
@@ -234,7 +248,7 @@ export class FoliageChunk {
         col.setHSL(0.28 + rand() * 0.05, 0.45 + rand() * 0.2, 0.4 + rand() * 0.15);
         buckets[arche].cols.push(col.clone());
       }
-      if (buckets[0].list.length + buckets[1].list.length + buckets[2].list.length >= TREES_PER_CHUNK) break;
+      if (buckets[0].list.length + buckets[1].list.length + buckets[2].list.length >= treeBudget) break;
     }
     for (const b of buckets) {
       if (b.list.length === 0) continue;
@@ -253,11 +267,13 @@ export class FoliageChunk {
     // --- shrubs ---
     const shrubMats: THREE.Matrix4[] = [];
     const shrubCols: THREE.Color[] = [];
-    for (let i = 0; i < SHRUBS_PER_CHUNK * 2; i++) {
+    const shrubBudget = Math.round(SHRUBS_PER_CHUNK_BASE + (SHRUBS_PER_CHUNK_MAX - SHRUBS_PER_CHUNK_BASE) * Math.min(1, chunkForest * 1.5));
+    for (let i = 0; i < shrubBudget * 2; i++) {
       const wx = cx * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const wz = cz * CHUNK_SIZE + (rand() - 0.5) * CHUNK_SIZE;
       const h = islandHeight(wx, wz);
-      if (h < 2 || h > 36) continue;
+      if (h < 2 || h > 42) continue;
+      if (roadFactor(wx, wz) > 0.5) continue;
       dummy.position.set(wx, h - 0.04, wz);
       dummy.rotation.set(0, rand() * Math.PI * 2, 0);
       const s = 0.7 + rand() * 1.1;
@@ -270,7 +286,7 @@ export class FoliageChunk {
         col.setHSL(0.25 + rand() * 0.09, 0.4 + rand() * 0.25, 0.3 + rand() * 0.15);
         shrubCols.push(col.clone());
       }
-      if (shrubMats.length >= SHRUBS_PER_CHUNK) break;
+      if (shrubMats.length >= shrubBudget) break;
     }
     if (shrubMats.length > 0) {
       const asset = archetypeAssets('shrub', { geo: S.shrubGeo, mat: S.mat });

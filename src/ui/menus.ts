@@ -54,17 +54,60 @@ export class PauseMenu {
         #pause-menu label { display: flex; justify-content: space-between; align-items: center;
           margin: 10px 0; font-size: 13px; gap: 10px; }
         #pause-menu input[type=range] { flex: 1; }
+        
+        #pause-menu .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+        #pause-menu .tabs button { margin: 0; text-align: center; background: #0b1c28; }
+        #pause-menu .tabs button.active { background: #123243; border-color: #4a7a85; }
+        #pause-menu .tab-content { display: none; }
+        #pause-menu .tab-content.active { display: block; }
+        #pause-menu .control-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #1a3a45; font-size: 13px; }
+        #pause-menu .control-row:last-child { border-bottom: none; }
       </style>
       <div class="panel">
         <h2>PAUSED</h2>
-        <button data-a="resume">RESUME</button>
-        <button data-a="save">SAVE GAME</button>
-        <label>FOV <input type="range" min="60" max="110" step="1" data-s="fov"> <span data-v="fov"></span></label>
-        <label>Sensitivity <input type="range" min="0.2" max="3" step="0.1" data-s="sensitivity"> <span data-v="sensitivity"></span></label>
-        <label>Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"> <span data-v="volume"></span></label>
-        <label>Head-bob <input type="checkbox" data-s="headBob"></label>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="settings">SETTINGS</button>
+          <button class="tab-btn" data-tab="controls">CONTROLS</button>
+        </div>
+        
+        <div class="tab-content active" id="tab-settings">
+          <button data-a="resume">RESUME</button>
+          <button data-a="save">SAVE GAME</button>
+          <label>FOV <input type="range" min="60" max="110" step="1" data-s="fov"> <span data-v="fov"></span></label>
+          <label>Sensitivity <input type="range" min="0.2" max="3" step="0.1" data-s="sensitivity"> <span data-v="sensitivity"></span></label>
+          <label>Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"> <span data-v="volume"></span></label>
+          <label>Head-bob <input type="checkbox" data-s="headBob"></label>
+        </div>
+        
+        <div class="tab-content" id="tab-controls">
+          <div class="control-row"><span>Move</span><span>W A S D</span></div>
+          <div class="control-row"><span>Jump</span><span>Space</span></div>
+          <div class="control-row"><span>Sprint</span><span>Shift</span></div>
+          <div class="control-row"><span>Crouch / Prone</span><span>C / Z</span></div>
+          <div class="control-row"><span>Fire / Aim</span><span>LClick / RClick</span></div>
+          <div class="control-row"><span>Reload</span><span>R</span></div>
+          <div class="control-row"><span>Melee / Takedown</span><span>F</span></div>
+          <div class="control-row"><span>Interact / Loot</span><span>E</span></div>
+          <div class="control-row"><span>Weapons</span><span>1, 2, 3</span></div>
+          <div class="control-row"><span>Throw Rock</span><span>G</span></div>
+          <div class="control-row"><span>Heal (Syringe)</span><span>H</span></div>
+          <div class="control-row"><span>Map</span><span>M</span></div>
+          <div class="control-row"><span>Crafting</span><span>Tab</span></div>
+          <div class="control-row"><span>Inventory</span><span>I</span></div>
+          <div class="control-row"><span>Skills</span><span>K</span></div>
+        </div>
       </div>`;
     document.body.appendChild(this.root);
+
+    const tabs = this.root.querySelectorAll('.tab-btn');
+    const contents = this.root.querySelectorAll('.tab-content');
+    tabs.forEach(t => t.addEventListener('click', (e) => {
+      tabs.forEach(btn => btn.classList.remove('active'));
+      contents.forEach(c => c.classList.remove('active'));
+      const target = (e.target as HTMLElement);
+      target.classList.add('active');
+      this.root.querySelector(`#tab-${target.dataset.tab}`)!.classList.add('active');
+    }));
 
     this.root.querySelector('[data-a=resume]')!.addEventListener('click', () => this.close());
     this.root.querySelector('[data-a=save]')!.addEventListener('click', () => {

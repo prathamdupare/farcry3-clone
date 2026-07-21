@@ -25,6 +25,7 @@ import { MapScreen, type FastTravelPoint } from './ui/mapscreen';
 import { writeSave, readSave, type SaveData } from './save/save';
 import { Inventory } from './gameplay/inventory';
 import { CraftScreen } from './ui/craftscreen';
+import { InventoryScreen } from './ui/inventoryscreen';
 import { LootSystem } from './gameplay/loot';
 import { PlantSystem } from './gameplay/plants';
 import { spawnAnimal, wildlifeSystem, animalDrops, initWildlifeHearing } from './entities/wildlife';
@@ -40,6 +41,7 @@ import { RockSystem } from './gameplay/rocks';
 import { Boat } from './entities/boat';
 import { ModelRegistry } from './assets/models';
 import { setFoliageModels } from './world/foliage';
+import { WorldProps } from './world/worldprops';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -173,6 +175,7 @@ async function boot(): Promise<void> {
     if (e.code === 'Escape') {
       if (mapScreen.isOpen) mapScreen.close();
       else if (craftScreen.isOpen) craftScreen.close();
+      else if (inventoryScreen.isOpen) inventoryScreen.close();
       else if (skillScreen.isOpen) skillScreen.close();
       else if (pauseMenu.isOpen) pauseMenu.close();
       else pauseMenu.open();
@@ -183,7 +186,7 @@ async function boot(): Promise<void> {
   const quests = new QuestSystem();
 
   // --- Combat (Phase 3) ---
-  const weapons = new WeaponSystem(physics, scene, camera);
+  const weapons = new WeaponSystem(physics, scene, camera, models);
   const hud = new HUD();
   weapons.onDamage = (eid, dmg) => {
     const killed = damageEntity(eid, dmg);
@@ -193,7 +196,7 @@ async function boot(): Promise<void> {
     return killed;
   };
   // --- Outposts + save/load (Phase 5) ---
-  const outposts = new OutpostSystem(physics, scene);
+  const outposts = new OutpostSystem(physics, scene, models);
   let saveData = await readSave().catch(() => null);
   if (new URLSearchParams(window.location.search).has('newgame')) saveData = null;
 
@@ -222,6 +225,15 @@ async function boot(): Promise<void> {
       towers.spawnTower(def, saveData?.unlockedTowers.includes(def.id) ?? false);
     }
   }
+
+  // --- World props: decorative Kenney Pirate Kit assets ---
+  if (!usePlayground && models.loaded) {
+    const worldProps = new WorldProps(scene, models);
+    worldProps.placeAll(
+      outposts.outposts.map((o) => ({ cx: o.def.cx, cz: o.def.cz })),
+      { x: spawn.x, z: spawn.z },
+    );
+  }
   const mapScreen = new MapScreen();
   const discovered = new Set<string>();
   mapScreen.onTravel = (p) => {
@@ -232,6 +244,7 @@ async function boot(): Promise<void> {
   const inventory = new Inventory();
   if (saveData) inventory.load(saveData.inventory, saveData.craftedUpgrades);
   const craftScreen = new CraftScreen();
+  const inventoryScreen = new InventoryScreen();
   const loot = new LootSystem(scene);
   const plants = new PlantSystem(scene);
   if (!usePlayground) {
@@ -248,7 +261,7 @@ async function boot(): Promise<void> {
     for (let i = 0; i < 6; i++) {
       const wx = spawn.x + (r() - 0.5) * 120;
       const wz = spawn.z - 40 - r() * 120;
-      if (islandHeight(wx, wz) > 2.5) spawnAnimal(physics, scene, i % 2 === 0 ? 'deer' : 'boar', wx, wz);
+      if (islandHeight(wx, wz) > 2.5) spawnAnimal(physics, scene, i % 2 === 0 ? 'deer' : 'boar', wx, wz, models);
     }
     // Scrap crates at the outpost
     for (let i = 0; i < 3; i++) {
@@ -293,7 +306,7 @@ async function boot(): Promise<void> {
       const d = 250 + rnd() * 350;
       const sx = Math.cos(a) * d;
       const sz = Math.sin(a) * d;
-      if (islandHeight(sx, sz) > 4) spawnStalker(physics, scene, sx, sz);
+      if (islandHeight(sx, sz) > 4) spawnStalker(physics, scene, sx, sz, models);
     }
   }
   const stalkerCtx = {
@@ -436,13 +449,18 @@ async function boot(): Promise<void> {
     (dt) => {
       if (driving && buggy) {
         buggy.drive(dt, input);
-        // Player rides at the seat; camera follows via player position
         const bp = buggy.position;
         player.teleport(new THREE.Vector3(bp.x, bp.y + 0.4, bp.z));
+        player.yaw = buggy.heading;
+        player.pitch = THREE.MathUtils.damp(player.pitch, -0.06, 3, dt);
+        input.consumeMouse(); // discard mouse while driving
       } else if (boating && boat) {
         boat.drive(dt, input);
         const bp = boat.position;
         player.teleport(new THREE.Vector3(bp.x, bp.y + 0.9, bp.z));
+        player.yaw = boat.heading;
+        player.pitch = THREE.MathUtils.damp(player.pitch, -0.06, 3, dt);
+        input.consumeMouse(); // discard mouse while boating
       } else {
         player.step(dt, input);
         buggy?.idle(dt);
@@ -518,6 +536,9 @@ async function boot(): Promise<void> {
         } else if (buggyNear && buggy) {
           driving = true;
           buggy.occupied = true;
+          // Wake up the chassis and nudge upward so wheels find ground
+          buggy.chassis.wakeUp();
+          buggy.chassis.applyImpulse({ x: 0, y: 800, z: 0 }, true);
         } else if (boatNear && boat) {
           boating = true;
           boat.occupied = true;
@@ -554,6 +575,12 @@ async function boot(): Promise<void> {
       if (input.justPressed('craft')) {
         craftScreen.toggle(inventory);
         if (craftScreen.isOpen) document.exitPointerLock();
+      }
+
+      // Inventory screen toggle
+      if (input.justPressed('inventory')) {
+        inventoryScreen.toggle(inventory);
+        if (inventoryScreen.isOpen) document.exitPointerLock();
       }
 
       // Wildlife

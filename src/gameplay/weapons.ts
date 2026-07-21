@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import { RAPIER, type Physics } from '../core/physics';
 import { eidFromCollider } from '../ecs/world';
 import { bus } from '../core/events';
+import { type ModelRegistry } from '../assets/models';
 
 export interface WeaponDef {
   id: string;
@@ -78,6 +79,7 @@ export class WeaponSystem {
     private physics: Physics,
     private scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
+    private models: ModelRegistry,
   ) {
     this.muzzleFlash = new THREE.PointLight(0xffb85c, 0, 18, 2);
     scene.add(this.muzzleFlash);
@@ -90,29 +92,48 @@ export class WeaponSystem {
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c4630, roughness: 0.9 });
 
     const rifle = new THREE.Group();
-    const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.62), gunMat);
-    const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), gunMat);
-    rBarrel.rotation.x = Math.PI / 2;
-    rBarrel.position.set(0, 0.03, -0.42);
-    const rStock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.22), woodMat);
-    rStock.position.set(0, -0.02, 0.36);
-    const rMag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.08), gunMat);
-    rMag.position.set(0, -0.14, -0.05);
-    rifle.add(rBody, rBarrel, rStock, rMag);
+    const rifleModel = this.models.get('weapon_rifle');
+    if (rifleModel) {
+      const mesh = new THREE.Mesh(rifleModel.geometry, rifleModel.material || gunMat);
+      mesh.rotation.y = Math.PI; // point -Z
+      mesh.position.set(0, -0.08, 0.05);
+      mesh.scale.setScalar(0.8); // make gun smaller on screen
+      rifle.add(mesh);
+    } else {
+      const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.62), gunMat);
+      const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), gunMat);
+      rBarrel.rotation.x = Math.PI / 2;
+      rBarrel.position.set(0, 0.03, -0.42);
+      const rStock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.22), woodMat);
+      rStock.position.set(0, -0.02, 0.36);
+      const rMag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.08), gunMat);
+      rMag.position.set(0, -0.14, -0.05);
+      rifle.add(rBody, rBarrel, rStock, rMag);
+    }
 
     const pistol = new THREE.Group();
-    const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.24), gunMat);
-    const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.06), woodMat);
-    pGrip.position.set(0, -0.09, 0.08);
-    pGrip.rotation.x = 0.2;
-    const pSupp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 6), gunMat);
-    pSupp.rotation.x = Math.PI / 2;
-    pSupp.position.set(0, 0.01, -0.18);
-    pistol.add(pBody, pGrip, pSupp);
+    const pistolModel = this.models.get('weapon_pistol');
+    if (pistolModel) {
+      const mesh = new THREE.Mesh(pistolModel.geometry, pistolModel.material || gunMat);
+      mesh.rotation.y = Math.PI;
+      mesh.position.set(0.1, -0.08, -0.15); // pushed right and forward to avoid near-clip
+      mesh.scale.setScalar(0.7);
+      pistol.add(mesh);
+    } else {
+      const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.24), gunMat);
+      const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.06), woodMat);
+      pGrip.position.set(0, -0.09, 0.08);
+      pGrip.rotation.x = 0.2;
+      const pSupp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 6), gunMat);
+      pSupp.rotation.x = Math.PI / 2;
+      pSupp.position.set(0, 0.01, -0.18);
+      pistol.add(pBody, pGrip, pSupp);
+    }
 
     this.viewModels = { rifle, pistol };
-    for (const vm of Object.values(this.viewModels)) {
+    for (const [k, vm] of Object.entries(this.viewModels)) {
       vm.scale.setScalar(0.5);
+      vm.visible = k === 'rifle'; // Fix: default to hiding inactive viewmodels
       vm.traverse((o) => {
         o.frustumCulled = false; // viewmodel always visible
         if (o instanceof THREE.Mesh) o.renderOrder = 10;

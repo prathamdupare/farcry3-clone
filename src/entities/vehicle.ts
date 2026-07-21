@@ -25,12 +25,19 @@ export class Buggy {
   ) {
     this.chassis = physics.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(pos.x, pos.y + 1.0, pos.z)
+        .setTranslation(pos.x, pos.y + 2.0, pos.z)
         .setLinearDamping(0.15)
-        .setAngularDamping(1.2),
+        .setAngularDamping(2.5),
     );
     physics.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.75, 0.4, 1.5).setMass(420),
+      RAPIER.ColliderDesc.cuboid(0.75, 0.4, 1.5)
+        .setMass(420)
+        .setMassProperties(
+          420,
+          { x: 0, y: -0.3, z: 0 }, // lower center of mass for stability
+          { x: 50, y: 50, z: 50 }, // principal angular inertia
+          { x: 0, y: 0, z: 0, w: 1 }, // angular inertia local frame (identity)
+        ),
       this.chassis,
     );
 
@@ -46,14 +53,14 @@ export class Buggy {
         { x: off.x, y: -0.1, z: off.z },
         { x: 0, y: -1, z: 0 },
         { x: 1, y: 0, z: 0 },
-        0.45,
+        0.55,
         0.38,
       );
       const i = this.controller.numWheels() - 1;
-      this.controller.setWheelSuspensionStiffness(i, 28);
+      this.controller.setWheelSuspensionStiffness(i, 32);
       this.controller.setWheelSuspensionCompression(i, 0.82);
       this.controller.setWheelSuspensionRelaxation(i, 0.88);
-      this.controller.setWheelMaxSuspensionTravel(i, 0.5);
+      this.controller.setWheelMaxSuspensionTravel(i, 0.8);
       this.controller.setWheelSideFrictionStiffness(i, 14);
       this.controller.setWheelFrictionSlip(i, 3.2);
     }
@@ -89,6 +96,14 @@ export class Buggy {
   get speed(): number {
     const v = this.chassis.linvel();
     return Math.hypot(v.x, v.z);
+  }
+
+  get heading(): number {
+    const r = this.chassis.rotation();
+    // Extract yaw from quaternion {x,y,z,w}
+    const sin = 2 * (r.w * r.x + r.y * r.z);
+    const cos = 1 - 2 * (r.x * r.x + r.y * r.y);
+    return Math.atan2(sin, cos);
   }
 
   drive(dt: number, input: Input): void {

@@ -28,12 +28,15 @@ const DEFS: Record<WildlifeKind, { hp: number; speed: number; color: number; sca
   deer: { hp: 40, speed: 7, color: 0x9a7248, scale: 1.15, drops: { deer_hide: 2, meat: 1 } },
 };
 
+import type { ModelRegistry } from '../assets/models';
+
 export function spawnAnimal(
   physics: Physics,
   scene: THREE.Scene,
   kind: WildlifeKind,
   x: number,
   z: number,
+  models?: ModelRegistry,
 ): number {
   const def = DEFS[kind];
   const eid = addEntity(world);
@@ -50,26 +53,35 @@ export function spawnAnimal(
   AIPosition.z[eid] = z;
 
   const body = physics.world.createRigidBody(
-    RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + 0.55, z),
+    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + 0.55, z),
   );
   const collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(0.3, 0.3), body);
 
-  // Placeholder body: capsule + head + (deer: antlers)
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: def.color, roughness: 1 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.7, 4, 6), mat);
-  torso.rotation.x = Math.PI / 2; // horizontal body
-  torso.position.y = 0.55;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), mat);
-  head.position.set(0, 0.72, 0.55);
-  group.add(torso, head);
-  if (kind === 'deer') {
-    const antlerMat = new THREE.MeshStandardMaterial({ color: 0xd8cbb0 });
-    for (const s of [-1, 1]) {
-      const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.4, 4), antlerMat);
-      antler.position.set(s * 0.1, 0.95, 0.5);
-      antler.rotation.z = s * -0.5;
-      group.add(antler);
+  const modelId = kind === 'deer' ? 'animal_deer' : 'animal_pig';
+  const animalModel = models?.get(modelId);
+
+  if (animalModel) {
+    const mesh = new THREE.Mesh(animalModel.geometry, animalModel.material || undefined);
+    mesh.rotation.y = Math.PI; // Face forward
+    mesh.scale.setScalar(1.0);
+    group.add(mesh);
+  } else {
+    const mat = new THREE.MeshStandardMaterial({ color: def.color, roughness: 1 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.7, 4, 6), mat);
+    torso.rotation.x = Math.PI / 2; // horizontal body
+    torso.position.y = 0.55;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), mat);
+    head.position.set(0, 0.72, 0.55);
+    group.add(torso, head);
+    if (kind === 'deer') {
+      const antlerMat = new THREE.MeshStandardMaterial({ color: 0xd8cbb0 });
+      for (const s of [-1, 1]) {
+        const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.4, 4), antlerMat);
+        antler.position.set(s * 0.1, 0.95, 0.5);
+        antler.rotation.z = s * -0.5;
+        group.add(antler);
+      }
     }
   }
   group.scale.setScalar(def.scale);

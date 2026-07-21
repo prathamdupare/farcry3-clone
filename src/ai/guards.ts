@@ -15,6 +15,7 @@ import {
 import { islandHeight } from '../world/heightmap';
 import { bus } from '../core/events';
 import type { Player } from '../entities/player';
+import type { ModelRegistry } from '../assets/models';
 
 const VISION_RANGE = 38;
 const VISION_HALF_ANGLE = (55 * Math.PI) / 180;
@@ -41,7 +42,7 @@ interface GuardMeta {
 const guardMeta = new Map<number, GuardMeta>();
 export const guardEntities: number[] = [];
 
-export function spawnGuard(physics: Physics, scene: THREE.Scene, def: GuardDef): number {
+export function spawnGuard(physics: Physics, scene: THREE.Scene, def: GuardDef, models?: ModelRegistry): number {
   const eid = addEntity(world);
   addComponent(world, Health, eid);
   addComponent(world, Faction, eid);
@@ -61,20 +62,32 @@ export function spawnGuard(physics: Physics, scene: THREE.Scene, def: GuardDef):
   AIPosition.z[eid] = start.z;
 
   const body = physics.world.createRigidBody(
-    RAPIER.RigidBodyDesc.fixed().setTranslation(start.x, y + 0.9, start.z),
+    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, y + 0.9, start.z),
   );
   const collider = physics.world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.35), body);
 
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x4a4e6b, roughness: 0.8 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), bodyMat);
-  torso.position.y = 0.9;
-  torso.name = 'torso';
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshStandardMaterial({ color: 0xc9a17c }));
-  head.position.y = 1.72;
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-  gun.position.set(0.25, 1.25, -0.25);
-  group.add(torso, head, gun);
+  const enemyModel = models?.get('enemy_guard');
+  if (enemyModel) {
+    const mesh = new THREE.Mesh(enemyModel.geometry, enemyModel.material || undefined);
+    mesh.rotation.y = Math.PI; // Face forward
+    mesh.position.y = 0;
+    mesh.scale.setScalar(1.2);
+    mesh.name = 'torso';
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    gun.position.set(0.25, 1.0, -0.25);
+    group.add(mesh, gun);
+  } else {
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x4a4e6b, roughness: 0.8 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), bodyMat);
+    torso.position.y = 0.9;
+    torso.name = 'torso';
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshStandardMaterial({ color: 0xc9a17c }));
+    head.position.y = 1.72;
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    gun.position.set(0.25, 1.25, -0.25);
+    group.add(torso, head, gun);
+  }
   group.position.set(start.x, y, start.z);
   scene.add(group);
 
@@ -160,7 +173,7 @@ function canSeePlayer(physics: Physics, eid: number, ctx: GuardContext): number 
     ray, len, true, undefined, undefined,
     selfCol !== undefined ? physics.world.getCollider(selfCol) : undefined,
   );
-  if (hit) return 0; // blocked by terrain/props
+  if (hit && hit.timeOfImpact < len - 0.6) return 0; // blocked by terrain/props before reaching player
 
   // Base visibility by stance & concealment
   let vis = 1;
