@@ -171,7 +171,7 @@ export function forestDensity(x: number, z: number): number {
  */
 export function islandHeight(x: number, z: number): number {
   const r = Math.hypot(x, z) / ISLAND_RADIUS; // 0 center → 1 rim
-  if (r > 1.35) return -14; // deep ocean
+  if (r > 1.2) return -14; // deep ocean
 
   // Base rolling terrain
   const base = fbm(x * 0.0016, z * 0.0016, 5) * 0.5 + 0.5; // [0,1]
@@ -193,19 +193,20 @@ export function islandHeight(x: number, z: number): number {
   const peak2Mask = Math.max(0, 1 - peak2Dist);
   const peak2 = Math.pow(1 - Math.abs(ridgeNoise(x * 0.006 + 5, z * 0.006 + 5)), 2) * peak2Mask * 0.7;
 
-  // Island mask: smooth falloff to sea
-  const mask = smoothstep(1.15, 0.55, r);
+  // Island mask: smooth falloff to sea — land ends well inside r=1 so the
+  // outer ring is beach then ocean (keeps the island feel)
+  const mask = smoothstep(1.0, 0.5, r);
 
   // Coastal cliffs: sharpen falloff on north/east facing edges
   const cliffAngle = Math.atan2(z, x);
   const cliffFactor = Math.max(0, Math.sin(cliffAngle * 1.3 + 0.5) * 0.5 + 0.2)
     * cliffNoise(x * 0.01, z * 0.01) * 0.5;
-  const cliffMask = smoothstep(0.85, 0.65, r);
-  const cliffBoost = cliffFactor * cliffMask * 15; // raises terrain near rim creating cliffs
+  const cliffMask = smoothstep(0.8, 0.6, r);
+  const cliffBoost = cliffFactor * cliffMask * 8; // modest cliff lift, no rim flooding
 
-  let h = (base * 0.65 + hills * 0.4 + ridge * 0.9 + peak2 * 0.8) * MAX_HEIGHT * mask
+  let h = (base * 0.55 + hills * 0.3 + ridge * 0.85 + peak2 * 0.65) * MAX_HEIGHT * mask
     + cliffBoost
-    - 10 * (1 - mask);
+    - 16 * (1 - mask);
 
   // River valley carving
   const carve = valleyCarve(x, z);

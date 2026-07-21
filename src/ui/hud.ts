@@ -86,11 +86,19 @@ export class HUD {
   }
 
   /** yaw: player yaw. markers: [{bearing (rad, world), color}] */
+  private compassLastKey = '';
+  private compassLastTime = 0;
+
   setCompass(yaw: number, markers: { bearing: number; color: string }[]): void {
     const pxPerRad = (105 * 8) / (Math.PI * 2); // 840px per 360°
-    // World north = -Z. Camera yaw 0 faces -Z. Heading = yaw.
-    const offset = -(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * pxPerRad;
-    this.compassStrip.style.transform = `translateX(${offset - 840 * 2 + 210}px)`;
+    const stripOffset = -(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * pxPerRad;
+    // Throttle DOM churn: rebuild only when something visibly changed
+    const key = `${Math.round(stripOffset)}|${markers.map((m) => Math.round(m.bearing * 50) + m.color).join(',')}`;
+    const now = performance.now();
+    if (key === this.compassLastKey && now - this.compassLastTime < 120) return;
+    this.compassLastKey = key;
+    this.compassLastTime = now;
+    this.compassStrip.style.transform = `translateX(${stripOffset - 840 * 2 + 210}px)`;
     this.compassMarkers.innerHTML = '';
     for (const m of markers) {
       let rel = m.bearing - yaw;

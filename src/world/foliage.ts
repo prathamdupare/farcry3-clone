@@ -205,6 +205,7 @@ export class FoliageChunk {
     grass.count = gi;
     grass.instanceMatrix.needsUpdate = true;
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+    grass.castShadow = true;
     this.meshes.push(grass);
     scene.add(grass);
 
@@ -259,6 +260,7 @@ export class FoliageChunk {
         im.setColorAt(i, b.cols[i]);
       });
       im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       this.meshes.push(im);
       scene.add(im);
@@ -296,6 +298,7 @@ export class FoliageChunk {
         im.setColorAt(i, shrubCols[i]);
       });
       im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       this.meshes.push(im);
       scene.add(im);
@@ -331,6 +334,7 @@ export class FoliageChunk {
         im.setColorAt(i, rockCols[i]);
       });
       im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       this.meshes.push(im);
       scene.add(im);

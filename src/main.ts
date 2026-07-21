@@ -72,7 +72,18 @@ async function boot(): Promise<void> {
 
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.8);
   sun.position.set(180, 260, 120);
+  // Shadows crush software rasterizers — allow disabling for headless testing
+  sun.castShadow = !new URLSearchParams(window.location.search).has('noshadows');
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 600;
+  sun.shadow.camera.left = -140;
+  sun.shadow.camera.right = 140;
+  sun.shadow.camera.top = 140;
+  sun.shadow.camera.bottom = -140;
+  sun.shadow.bias = -0.0015;
   scene.add(sun);
+  scene.add(sun.target);
   scene.add(new THREE.HemisphereLight(0xcfe3ee, 0x3a5f3a, 0.9));
 
   const usePlayground = new URLSearchParams(window.location.search).has('playground');
@@ -689,6 +700,9 @@ async function boot(): Promise<void> {
     },
     (alpha, frameDt) => {
       streamer?.update(player.position);
+      // Shadow camera follows player
+      sun.position.set(player.position.x + 120, player.position.y + 160, player.position.z + 80);
+      sun.target.position.copy(player.position);
       player.updateCamera(camera, alpha, settings);
       buggy?.syncMeshes();
       weapons.updateViewmodel(frameDt, player.speed2D, performance.now() / 1000);
