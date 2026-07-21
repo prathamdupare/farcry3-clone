@@ -38,6 +38,8 @@ import { buildOutpostDefs, buildTowerDefs } from './gameplay/content';
 import { spawnStalker, stalkerSystem } from './entities/predator';
 import { RockSystem } from './gameplay/rocks';
 import { Boat } from './entities/boat';
+import { ModelRegistry } from './assets/models';
+import { setFoliageModels } from './world/foliage';
 import { entityRefs, AIPosition } from './ecs/world';
 
 async function boot(): Promise<void> {
@@ -48,6 +50,13 @@ async function boot(): Promise<void> {
 
   bootStatus.textContent = 'INITIALIZING RENDERER...';
   const { renderer, backend } = await createRenderer(container);
+
+  bootStatus.textContent = 'LOADING ASSETS...';
+  const models = new ModelRegistry();
+  await models.loadManifest().catch(() => false);
+  if (models.has('tree_palm') || models.has('tree_broadleaf') || models.has('tree_kapok') || models.has('grass') || models.has('shrub') || models.has('rock')) {
+    setFoliageModels(models);
+  }
 
   bootStatus.textContent = 'LOADING PHYSICS...';
   const physics = await Physics.create();
